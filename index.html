@@ -99,6 +99,40 @@
       font-size: 14px;
       font-family: inherit;
     }
+    .color-picker-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    input[type="color"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 46px;
+      height: 36px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #0e1013;
+      padding: 2px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type="color"]::-webkit-color-swatch {
+      border: none;
+      border-radius: 4px;
+    }
+    .rgb-readout {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-family: monospace;
+      white-space: nowrap;
+      background: #0e1013;
+      border: 1px solid var(--border);
+      padding: 8px 9px;
+      border-radius: 6px;
+    }
     textarea {
       resize: vertical;
       min-height: 70px;
@@ -435,15 +469,12 @@
           <input type="number" id="gapY" value="1.6" step="0.1" min="0.4" max="10" />
         </div>
       </div>
-      <div class="row">
-        <div>
-          <label for="textColor">Color para próximos textos</label>
-          <select id="textColor">
-            <option value="#FFFFFF" selected>Blanco puro (#FFFFFF)</option>
-            <option value="#000000">Negro puro (#000000)</option>
-            <option value="#FFD600">Amarillo oro (#FFD600)</option>
-            <option value="#FF1744">Rojo (#FF1744)</option>
-          </select>
+      <div>
+        <label for="textColor">Color RGB para próximos textos</label>
+        <div class="color-picker-wrap">
+          <input type="color" id="textColor" value="#FFFFFF" title="Elegir color RGB" />
+          <input type="text" id="textColorHex" value="#FFFFFF" maxlength="7" placeholder="#FFFFFF" style="font-family: monospace; text-transform: uppercase;" />
+          <span class="rgb-readout" id="rgbReadout">rgb(255, 255, 255)</span>
         </div>
       </div>
     </div>
@@ -477,20 +508,29 @@
     const EXPORT_W = 11811; // 100 cm @ 300 DPI
     const EXPORT_H = 6850;  // 58 cm @ 300 DPI
 
-    const COLOR_LABELS = {
-      "#FFFFFF": "Blanco",
-      "#000000": "Negro",
-      "#FFD600": "Amarillo",
-      "#FF1744": "Rojo"
-    };
-
     let items = [];
     let pendingImages = [];
     let extraEmptySheets = 0;
     let activePreviewSheet = 0;
 
+    function hexToRgbString(hex) {
+      const clean = (hex || "#FFFFFF").replace("#", "");
+      if (clean.length !== 6) return "rgb(255, 255, 255)";
+      const r = parseInt(clean.substring(0, 2), 16);
+      const g = parseInt(clean.substring(2, 4), 16);
+      const b = parseInt(clean.substring(4, 6), 16);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
     function getCurrentTextColor() {
-      return document.getElementById("textColor").value || "#FFFFFF";
+      return (document.getElementById("textColor").value || "#FFFFFF").toUpperCase();
+    }
+
+    function syncColorInputs(hexVal) {
+      const normalized = hexVal.toUpperCase();
+      document.getElementById("textColor").value = normalized;
+      document.getElementById("textColorHex").value = normalized;
+      document.getElementById("rgbReadout").textContent = hexToRgbString(normalized);
     }
 
     function getSelectedTargetSheet(selectId) {
@@ -704,7 +744,7 @@
               const x = pIdx % w;
               const y = (pIdx - x) / w;
               const touchesBg =
-                (x > 0 && isBg[currOrLeft(pIdx, -1)]) ||
+                (x > 0 && isBg[pIdx - 1]) ||
                 (x < w - 1 && isBg[pIdx + 1]) ||
                 (y > 0 && isBg[pIdx - w]) ||
                 (y < h - 1 && isBg[pIdx + w]);
@@ -717,10 +757,6 @@
                 }
               }
             }
-          }
-
-          function currOrLeft(pIdx, offset) {
-            return pIdx + offset;
           }
 
           ctx.putImageData(imgData, 0, 0);
@@ -1152,16 +1188,16 @@
           labelWrap.innerHTML = `${idx + 1}. ${entry.name}<span class="item-sub">Logo: ${entry.wCm} × ${entry.hCm} cm · ${sheetTag}</span>`;
           info.appendChild(labelWrap);
         } else {
-          const itemColor = entry.color || getCurrentTextColor();
+          const itemColor = (entry.color || getCurrentTextColor()).toUpperCase();
+          const rgbLabel = hexToRgbString(itemColor);
           const dot = document.createElement("span");
           dot.className = "color-dot";
           dot.style.backgroundColor = itemColor;
-          dot.title = `Color: ${COLOR_LABELS[itemColor] || itemColor}`;
+          dot.title = `Color: ${itemColor} (${rgbLabel})`;
           info.appendChild(dot);
 
           const labelWrap = document.createElement("span");
-          const colorName = COLOR_LABELS[itemColor] || itemColor;
-          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${colorName} · ${sheetTag}</span>`;
+          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${itemColor} · ${sheetTag}</span>`;
           info.appendChild(labelWrap);
         }
 
@@ -1203,21 +1239,26 @@
               entry.text = edited.trim().toUpperCase();
             }
             const colorAns = prompt(
-              `Color del texto (blanco, negro, amarillo, rojo o hex #RRGGBB):`,
-              COLOR_LABELS[entry.color] || entry.color || "#FFFFFF"
+              `Color RGB en hexadecimal (#RRGGBB) o nombre (blanco, negro, amarillo, rojo):`,
+              entry.color || getCurrentTextColor()
             );
             if (colorAns !== null && colorAns.trim() !== "") {
               const map = {
                 blanco: "#FFFFFF",
                 negro: "#000000",
                 amarillo: "#FFD600",
-                rojo: "#FF1744"
+                rojo: "#FF1744",
+                azul: "#2979FF",
+                verde: "#00C853"
               };
-              const low = colorAns.trim().toLowerCase();
+              const raw = colorAns.trim();
+              const low = raw.toLowerCase();
               if (map[low]) {
                 entry.color = map[low];
-              } else if (/^#[0-9a-f]{6}$/i.test(colorAns.trim())) {
-                entry.color = colorAns.trim().toUpperCase();
+              } else if (/^#[0-9a-f]{6}$/i.test(raw)) {
+                entry.color = raw.toUpperCase();
+              } else if (/^[0-9a-f]{6}$/i.test(raw)) {
+                entry.color = `#${raw.toUpperCase()}`;
               }
             }
             const sheetAns = prompt(`Hoja destino (0 = Auto, 1 = Hoja #1, 2 = Hoja #2...):`, entry.targetSheet || 0);
@@ -1358,7 +1399,21 @@
       document.getElementById(id).addEventListener("change", () => renderAll());
     });
 
-    document.getElementById("textColor").addEventListener("change", () => renderAll());
+    document.getElementById("textColor").addEventListener("input", (e) => {
+      syncColorInputs(e.target.value);
+    });
+
+    document.getElementById("textColorHex").addEventListener("input", (e) => {
+      let val = e.target.value.trim();
+      if (!val.startsWith("#")) val = "#" + val;
+      if (/^#[0-9a-f]{6}$/i.test(val)) {
+        syncColorInputs(val);
+      }
+    });
+
+    document.getElementById("textColorHex").addEventListener("blur", () => {
+      syncColorInputs(getCurrentTextColor());
+    });
 
     loadItems();
     renderAll();
