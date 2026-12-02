@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Armador de Planchas DTF Textil (100x58 cm @ 300 DPI)</title>
+  <style>
+    :root {
+      --bg: #121417;
+      --panel: #1e2228;
+      --border: #323842;
+      --text: #f0f2f5;
+      --muted: #9aa4b2;
+      --accent: #00c853;
+      --accent-hover: #00e676;
+      --danger: #ff5252;
+      --blue: #2979ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      min-height: 100vh;
+    }
+    /* Sidebar de control */
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: 100vh;
+      position: sticky;
+      top: 0;
+      overflow-y: auto;
+    }
+    h1 {
+      font-size: 18px;
+      margin: 0;
+      color: #fff;
+    }
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .card {
+      background: #16191e;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 4px;
+    }
+    input[type="text"], input[type="number"], textarea, select {
+      width: 100%;
+      background: #0e1013;
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    textarea {
+      resize: vertical;
+      min-height: 75px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .row > div { flex: 1; }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 9px 14px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn-primary { background: var(--accent); color: #000; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-blue { background: var(--blue); color: #fff; }
+    .btn-blue:hover { filter: brightness(1.1); }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-outline:hover { background: #262b33; }
+    .btn-danger {
+      background: rgba(255, 82, 82, 0.15);
+      color: var(--danger);
+      border: 1px solid rgba(255, 82, 82, 0.3);
+    }
+    .btn-danger:hover { background: rgba(255, 82, 82, 0.25); }
+
+    /* Lista de nombres */
+    .list-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .name-list {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-right: 4px;
+    }
+    .name-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0e1013;
+      border: 1px solid #262b33;
+      padding: 6px 8px;
+      border-radius: 5px;
+      font-size: 13px;
+      gap: 6px;
+    }
+    .name-item span {
+      font-weight: 600;
+      word-break: break-word;
+    }
+    .item-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .mini-btn {
+      padding: 3px 7px;
+      font-size: 11px;
+      border-radius: 4px;
+      background: #232830;
+      color: #fff;
+    }
+    .mini-btn:hover { background: #323945; }
+    .mini-btn.del { color: #ff6b6b; }
+
+    /* Área principal de hojas */
+    main {
+      padding: 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      overflow-x: auto;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--panel);
+      padding: 14px 18px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .stats {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .stats strong { color: #fff; }
+
+    .sheet-container {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sheet-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .sheet-title {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .badge {
+      background: #28303d;
+      color: #8ab4f8;
+      padding: 3px 8px;
+      border-radius: 99px;
+      font-size: 12px;
+      margin-left: 8px;
+    }
+    .canvas-preview {
+      width: 100%;
+      border: 2px dashed #555;
+      border-radius: 4px;
+      background-color: #1c1f24;
+      background-image:
+        linear-gradient(45deg, #262a31 25%, transparent 25%),
+        linear-gradient(-45deg, #262a31 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #262a31 75%),
+        linear-gradient(-45deg, transparent 75%, #262a31 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+      overflow: hidden;
+    }
+    .canvas-preview svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    @media (max-width: 900px) {
+      body { grid-template-columns: 1fr; }
+      aside { position: static; height: auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <aside>
+    <div>
+      <h1>Planchas DTF Textil</h1>
+      <div class="subtitle">100 cm × 58 cm · 300 DPI · PNG Transparente</div>
+    </div>
+
+    <!-- Agregar individual -->
+    <div class="card">
+      <div class="row">
+        <div style="flex: 3;">
+          <label for="singleName">Agregar nombre (se pasa a MAYÚSCULA)</label>
+          <input type="text" id="singleName" placeholder="Ej: BAUTI A. 6" />
+        </div>
+        <div style="flex: 1;">
+          <label for="singleQty">Cant.</label>
+          <input type="number" id="singleQty" value="1" min="1" max="100" />
+        </div>
+      </div>
+      <button class="btn-primary" id="btnAddSingle">+ Agregar a la plancha</button>
+    </div>
+
+    <!-- Pegar lista masiva -->
+    <div class="card">
+      <label for="bulkNames">Pegar varios nombres (uno por línea)</label>
+      <textarea id="bulkNames" placeholder="JUAN 10&#10;PEDRO 9&#10;CAT 2013 LUCAS"></textarea>
+      <button class="btn-blue" id="btnAddBulk">+ Agregar lista completa</button>
+    </div>
+
+    <!-- Configuración de medidas -->
+    <div class="card">
+      <div class="row">
+        <div>
+          <label for="charW">Ancho letra (cm)</label>
+          <input type="number" id="charW" value="2" step="0.1" min="0.5" max="15" />
+        </div>
+        <div>
+          <label for="charH">Alto letra (cm)</label>
+          <input type="number" id="charH" value="3" step="0.1" min="0.5" max="15" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="gapX">Sep. horizontal (cm)</label>
+          <input type="number" id="gapX" value="2.2" step="0.1" min="0.4" max="10" />
+        </div>
+        <div>
+          <label for="gapY">Sep. entre filas (cm)</label>
+          <input type="number" id="gapY" value="1.6" step="0.1" min="0.4" max="10" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="textColor">Color de letras</label>
+          <select id="textColor">
+            <option value="#FFFFFF" selected>Blanco puro (#FFFFFF)</option>
+            <option value="#000000">Negro puro (#000000)</option>
+            <option value="#FFD600">Amarillo oro (#FFD600)</option>
+            <option value="#FF1744">Rojo (#FF1744)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lista cargada -->
+    <div class="card" style="flex: 1;">
+      <div class="list-header">
+        <span>Nombres cargados (<span id="totalCount">0</span>)</span>
+        <div style="display:flex; gap:6px;">
+          <button class="mini-btn" id="btnResetDefault" title="Restaurar los 44 nombres iniciales">Restaurar base</button>
+          <button class="mini-btn del" id="btnClearAll" title="Vaciar toda la lista">Vaciar</button>
+        </div>
+      </div>
+      <div class="name-list" id="nameList"></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <div class="stats" id="globalStats">Calculando planchas...</div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn-outline" id="btnAddExtraSheet">+ Forzar hoja vacía</button>
+        <button class="btn-primary" id="btnDownloadAll">Descargar TODAS las hojas (PNG 300 DPI)</button>
+      </div>
+    </div>
+
+    <div id="sheetsWrapper"></div>
+  </main>
+
+  <script>
+    const INITIAL_NAMES = [
+      // Lista chat (nombre + dorsal)
+      "BAUTI A. 6", "BAUTI S. 1", "PULGA 11", "DANTE 12", "FRAN 5",
+      "SANTY 10", "MATEO 9", "NACHO 4", "NOHA 8",
+      // Foto 1
+      "CAT 2013 GABY", "CAT 2013 TURRO", "CAT 2013 LUCAS",
+      "CAT 2013 LIAM", "CAT 2013 BRANDON", "CAT. 2013 BASTIAN",
+      // Foto 2
+      "IAN", "VALENTIN", "BENJA", "TOTO", "PAZ", "BIAN", "LUZ",
+      "COLO DIAZ", "ISABELLA", "AMBY", 'GERALD "LA CHINI"', 'LUDMY "LA RUBIA"',
+      "JAZ", "MIA", "MORENA", "MATIAS", "ABIGAIL", "NAYLA", "NAHIU",
+      "SELE", "ZOE", "NAHIARA", "JIME", "MARTU", "ABII DIAZ",
+      "CAMILA DENISE", "AGUSTINA", "LUCIANA", "KAREN ∞ DEMIAN",
+      "MYRIAM", "22", "ANDRE", "ROMI", "ZAHI ∞ DEMIAN"
+    ];
+
+    const STORAGE_KEY = "dtf_planchas_nombres_v1";
+    let names = [];
+    let extraEmptySheets = 0;
+
+    function loadNames() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          names = JSON.parse(saved);
+          return;
+        } catch (e) {}
+      }
+      names = [...INITIAL_NAMES];
+    }
+
+    function saveNames() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(names));
+    }
+
+    // Inyecta chunk pHYs en PNG para que marque exactamente 300 DPI (11811 px/metro)
+    function injectPng300Dpi(arrayBuffer) {
+      const bytes = new Uint8Array(arrayBuffer);
+      // Chunk pHYs: 9 bytes de datos (11811 ppm X, 11811 ppm Y, unidad=1 metro)
+      const physData = new Uint8Array([
+        0x00, 0x00, 0x00, 0x09, // Length: 9
+        0x70, 0x48, 0x59, 0x73, // Type: "pHYs"
+        0x00, 0x00, 0x2E, 0x23, // 11811 pixels per meter X (300 DPI)
+        0x00, 0x00, 0x2E, 0x23, // 11811 pixels per meter Y (300 DPI)
+        0x01,                   // Unit: meter
+        0x00, 0x00, 0x00, 0x00  // CRC placeholder
+      ]);
+
+      // Calcular CRC32 sobre Type + Data (bytes 4..16)
+      const crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        crcTable[n] = c;
+      }
+      let crc = 0xffffffff;
+      for (let i = 4; i < 17; i++) {
+        crc = crcTable[(crc ^ physData[i]) & 0xff] ^ (crc >>> 8);
+      }
+      crc = (crc ^ 0xffffffff) >>> 0;
+      physData[17] = (crc >>> 24) & 0xff;
+      physData[18] = (crc >>> 16) & 0xff;
+      physData[19] = (crc >>> 8) & 0xff;
+      physData[20] = crc & 0xff;
+
+      // Insertar justo después del chunk IHDR (primeros 33 bytes del PNG)
+      const out = new Uint8Array(bytes.length + physData.length);
+      out.set(bytes.slice(0, 33), 0);
+      out.set(physData, 33);
+      out.set(bytes.slice(33), 33 + physData.length);
+      return out;
+    }
+
+    function buildSheetsLayout() {
+      const charW = parseFloat(document.getElementById("charW").value) * 10 || 20; // mm
+      const charH = parseFloat(document.getElementById("charH").value) * 10 || 30; // mm
+      const gapX = parseFloat(document.getElementById("gapX").value) * 10 || 22;   // mm
+      const gapY = parseFloat(document.getElementById("gapY").value) * 10 || 16;   // mm
+
+      const sheetW = 1000; // 100 cm en mm
+      const sheetH = 580;  // 58 cm en mm
+      const marginX = 12;
+      const marginY = 12;
+      const maxW = sheetW - marginX;
+      const maxH = sheetH - marginY;
+      const rowStep = charH + gapY;
+
+      const sheets = [{ items: [], usedY: marginY }];
+      let curX = marginX;
+      let curY = marginY;
+
+      names.forEach((text, index) => {
+        const cleanText = text.trim().toUpperCase();
+        if (!cleanText) return;
+        const targetW = Math.min(cleanText.length * charW, maxW - marginX);
+
+        // Salto de línea si no entra en el ancho
+        if (curX > marginX && curX + targetW > maxW) {
+          curX = marginX;
+          curY += rowStep;
+        }
+
+        // Salto de hoja si no entra en el alto
+        if (curY + charH > maxH) {
+          sheets.push({ items: [], usedY: marginY });
+          curX = marginX;
+          curY = marginY;
+        }
+
+        const currentSheet = sheets[sheets.length - 1];
+        currentSheet.items.push({
+          text: cleanText,
+          x: curX,
+          y: curY,
+          w: targetW,
+          h: charH,
+          index
+        });
+        currentSheet.usedY = curY + charH + marginY;
+        curX += targetW + gapX;
+      });
+
+      for (let i = 0; i < extraEmptySheets; i++) {
+        sheets.push({ items: [], usedY: 0 });
+      }
+
+      return sheets;
+    }
+
+    function createSvgElement(sheetData) {
+      const svgNS = "http://www.w3.org/2000/svg";
+      const color = document.getElementById("textColor").value;
+      const charH = parseFloat(document.getElementById("charH").value) * 10 || 30;
+      // Escala tipográfica para que la mayúscula mida exactamente charH mm
+      const fontSize = (charH * 1.33).toFixed(2);
+
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("xmlns", svgNS);
+      svg.setAttribute("width", "11811");
+      svg.setAttribute("height", "6850");
+      svg.setAttribute("viewBox", "0 0 1000 580");
+
+      const style = document.createElementNS(svgNS, "style");
+      style.textContent = `
+        .dtf-label {
+          fill: ${color};
+          font-family: "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif;
+          font-weight: 900;
+          font-size: ${fontSize}px;
+          dominant-baseline: hanging;
+        }
+      `;
+      svg.appendChild(style);
+
+      sheetData.items.forEach((item) => {
+        const t = document.createElementNS(svgNS, "text");
+        t.setAttribute("x", item.x.toFixed(1));
+        t.setAttribute("y", item.y.toFixed(1));
+        t.setAttribute("class", "dtf-label");
+        t.setAttribute("textLength", item.w.toFixed(1));
+        t.setAttribute("lengthAdjust", "spacingAndGlyphs");
+        t.textContent = item.text;
+        svg.appendChild(t);
+      });
+
+      return svg;
+    }
+
+    function exportSheetPng(sheetData, sheetNumber, btnEl) {
+      const originalText = btnEl ? btnEl.textContent : "";
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Generando PNG 300 DPI...";
+      }
+
+      setTimeout(() => {
+        const svg = createSvgElement(sheetData);
+        const serializer = new XMLSerializer();
+        const svgStr = serializer.serializeToString(svg);
+        const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 11811;
+          canvas.height = 6850;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, 11811, 6850);
+          URL.revokeObjectURL(url);
+
+          canvas.toBlob(async (pngBlob) => {
+            const buf = await pngBlob.arrayBuffer();
+            const fixedPngBytes = injectPng300Dpi(buf);
+            const finalBlob = new Blob([fixedPngBytes], { type: "image/png" });
+            const dlUrl = URL.createObjectURL(finalBlob);
+
+            const a = document.createElement("a");
+            a.href = dlUrl;
+            a.download = `plancha-dtf-hoja-${sheetNumber}-100x58cm-300dpi.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(dlUrl);
+
+            if (btnEl) {
+              btnEl.disabled = false;
+              btnEl.textContent = originalText;
+            }
+          }, "image/png");
+        };
+        img.src = url;
+      }, 60);
+    }
+
+    function renderAll() {
+      saveNames();
+
+      // Render lista lateral
+      const listEl = document.getElementById("nameList");
+      listEl.innerHTML = "";
+      document.getElementById("totalCount").textContent = names.length;
+
+      names.forEach((n, idx) => {
+        const div = document.createElement("div");
+        div.className = "name-item";
+
+        const span = document.createElement("span");
+        span.textContent = `${idx + 1}. ${n}`;
+
+        const actions = document.createElement("div");
+        actions.className = "item-actions";
+
+        const btnDup = document.createElement("button");
+        btnDup.className = "mini-btn";
+        btnDup.textContent = "+1";
+        btnDup.title = "Duplicar";
+        btnDup.onclick = () => {
+          names.splice(idx + 1, 0, n);
+          renderAll();
+        };
+
+        const btnEdit = document.createElement("button");
+        btnEdit.className = "mini-btn";
+        btnEdit.textContent = "✎";
+        btnEdit.title = "Editar";
+        btnEdit.onclick = () => {
+          const edited = prompt("Editar nombre:", n);
+          if (edited !== null && edited.trim() !== "") {
+            names[idx] = edited.trim().toUpperCase();
+            renderAll();
+          }
+        };
+
+        const btnDel = document.createElement("button");
+        btnDel.className = "mini-btn del";
+        btnDel.textContent = "✕";
+        btnDel.title = "Eliminar";
+        btnDel.onclick = () => {
+          names.splice(idx, 1);
+          renderAll();
+        };
+
+        actions.append(btnDup, btnEdit, btnDel);
+        div.append(span, actions);
+        listEl.appendChild(div);
+      });
+
+      // Render hojas
+      const sheets = buildSheetsLayout();
+      const wrapper = document.getElementById("sheetsWrapper");
+      wrapper.innerHTML = "";
+
+      document.getElementById("globalStats").innerHTML =
+        `Total: <strong>${names.length}</strong> nombres distribuidos en <strong>${sheets.length}</strong> ${sheets.length === 1 ? "hoja" : "hojas"} de 100 × 58 cm`;
+
+      sheets.forEach((sheet, i) => {
+        const sheetNum = i + 1;
+        const pctUsed = Math.min(100, Math.round((sheet.usedY / 580) * 100));
+
+        const container = document.createElement("div");
+        container.className = "sheet-container";
+
+        const header = document.createElement("div");
+        header.className = "sheet-header";
+
+        const title = document.createElement("div");
+        title.className = "sheet-title";
+        title.innerHTML = `Hoja #${sheetNum} (100 × 58 cm) <span class="badge">${sheet.items.length} nombres · ~${pctUsed}% de alto usado</span>`;
+
+        const btnDl = document.createElement("button");
+        btnDl.className = "btn-primary";
+        btnDl.textContent = `Descargar Hoja #${sheetNum} (PNG 300 DPI)`;
+        btnDl.onclick = () => exportSheetPng(sheet, sheetNum, btnDl);
+
+        header.append(title, btnDl);
+
+        const preview = document.createElement("div");
+        preview.className = "canvas-preview";
+        preview.appendChild(createSvgElement(sheet));
+
+        container.append(header, preview);
+        wrapper.appendChild(container);
+      });
+    }
+
+    // Eventos
+    document.getElementById("btnAddSingle").onclick = () => {
+      const input = document.getElementById("singleName");
+      const qty = Math.max(1, parseInt(document.getElementById("singleQty").value) || 1);
+      const val = input.value.trim().toUpperCase();
+      if (!val) return;
+      for (let i = 0; i < qty; i++) names.push(val);
+      input.value = "";
+      document.getElementById("singleQty").value = 1;
+      renderAll();
+    };
+
+    document.getElementById("singleName").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("btnAddSingle").click();
+    });
+
+    document.getElementById("btnAddBulk").onclick = () => {
+      const textarea = document.getElementById("bulkNames");
+      const lines = textarea.value.split(/\r?\n/).map(l => l.trim().toUpperCase()).filter(Boolean);
+      if (!lines.length) return;
+      names.push(...lines);
+      textarea.value = "";
+      renderAll();
+    };
+
+    document.getElementById("btnResetDefault").onclick = () => {
+      if (confirm("¿Restaurar los 44 nombres iniciales?")) {
+        names = [...INITIAL_NAMES];
+        extraEmptySheets = 0;
+        renderAll();
+      }
+    };
+
+    document.getElementById("btnClearAll").onclick = () => {
+      if (confirm("¿Seguro que querés borrar todos los nombres de la lista?")) {
+        names = [];
+        extraEmptySheets = 0;
+        renderAll();
+      }
+    };
+
+    document.getElementById("btnAddExtraSheet").onclick = () => {
+      extraEmptySheets++;
+      renderAll();
+    };
+
+    document.getElementById("btnDownloadAll").onclick = () => {
+      const sheets = buildSheetsLayout();
+      sheets.forEach((sheet, idx) => {
+        setTimeout(() => {
+          exportSheetPng(sheet, idx + 1, null);
+        }, idx * 800);
+      });
+    };
+
+    ["charW", "charH", "gapX", "gapY", "textColor"].forEach(id => {
+      document.getElementById(id).addEventListener("change", renderAll);
+    });
+
+    // Inicio
+    loadNames();
+    renderAll();
+  </script>
+</body>
+</html>
