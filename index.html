@@ -326,22 +326,6 @@
   </main>
 
   <script>
-    const INITIAL_NAMES = [
-      // Lista chat (nombre + dorsal)
-      "BAUTI A. 6", "BAUTI S. 1", "PULGA 11", "DANTE 12", "FRAN 5",
-      "SANTY 10", "MATEO 9", "NACHO 4", "NOHA 8",
-      // Foto 1
-      "CAT 2013 GABY", "CAT 2013 TURRO", "CAT 2013 LUCAS",
-      "CAT 2013 LIAM", "CAT 2013 BRANDON", "CAT. 2013 BASTIAN",
-      // Foto 2
-      "IAN", "VALENTIN", "BENJA", "TOTO", "PAZ", "BIAN", "LUZ",
-      "COLO DIAZ", "ISABELLA", "AMBY", 'GERALD "LA CHINI"', 'LUDMY "LA RUBIA"',
-      "JAZ", "MIA", "MORENA", "MATIAS", "ABIGAIL", "NAYLA", "NAHIU",
-      "SELE", "ZOE", "NAHIARA", "JIME", "MARTU", "ABII DIAZ",
-      "CAMILA DENISE", "AGUSTINA", "LUCIANA", "KAREN ∞ DEMIAN",
-      "MYRIAM", "22", "ANDRE", "ROMI", "ZAHI ∞ DEMIAN"
-    ];
-
     const STORAGE_KEY = "dtf_planchas_nombres_v1";
     let names = [];
     let extraEmptySheets = 0;
@@ -354,7 +338,6 @@
           return;
         } catch (e) {}
       }
-      names = [...INITIAL_NAMES];
     }
 
     function saveNames() {
