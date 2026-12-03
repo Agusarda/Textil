@@ -451,11 +451,11 @@
     <div class="card">
       <div class="row">
         <div>
-          <label for="charW">Ancho letra (cm)</label>
+          <label for="charW">Ancho letra próximos textos (cm)</label>
           <input type="number" id="charW" value="2" step="0.1" min="0.5" max="15" />
         </div>
         <div>
-          <label for="charH">Alto letra (cm)</label>
+          <label for="charH">Alto letra próximos textos (cm)</label>
           <input type="number" id="charH" value="3" step="0.1" min="0.5" max="15" />
         </div>
       </div>
@@ -526,6 +526,12 @@
       return (document.getElementById("textColor").value || "#FFFFFF").toUpperCase();
     }
 
+    function getCurrentCharDims() {
+      const charW = Math.min(15, Math.max(0.5, parseFloat(document.getElementById("charW").value) || 2));
+      const charH = Math.min(15, Math.max(0.5, parseFloat(document.getElementById("charH").value) || 3));
+      return { charW, charH };
+    }
+
     function syncColorInputs(hexVal) {
       const normalized = hexVal.toUpperCase();
       document.getElementById("textColor").value = normalized;
@@ -553,6 +559,7 @@
 
     function loadItems() {
       const defaultColor = getCurrentTextColor();
+      const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v2");
       if (saved) {
         try {
@@ -561,6 +568,8 @@
             items = parsed.map((entry) => ({
               ...entry,
               color: entry.type === "text" ? (entry.color || defaultColor) : undefined,
+              charW: entry.type === "text" ? (parseFloat(entry.charW) || defaultW) : undefined,
+              charH: entry.type === "text" ? (parseFloat(entry.charH) || defaultH) : undefined,
               targetSheet: parseInt(entry.targetSheet, 10) > 0 ? parseInt(entry.targetSheet, 10) : 0
             }));
             return;
@@ -633,7 +642,6 @@
       return out;
     }
 
-    // Quita fondo exterior conectado a los bordes/esquinas mediante flood-fill (no borra blancos internos)
     function removeCornerBackground(dataUrl, tolerance) {
       return new Promise((resolve) => {
         const img = new Image();
@@ -650,7 +658,6 @@
           const data = imgData.data;
           const totalPixels = w * h;
 
-          // Muestrear las 4 esquinas para estimar el color de fondo exterior
           const cornerCoords = [
             0,
             w - 1,
@@ -704,7 +711,6 @@
             }
           }
 
-          // Sembrar desde todo el perímetro de la imagen para alcanzar cualquier zona exterior
           for (let x = 0; x < w; x++) {
             tryEnqueue(x);
             tryEnqueue((h - 1) * w + x);
@@ -725,7 +731,6 @@
             if (y < h - 1) tryEnqueue(curr + w);
           }
 
-          // Borrar píxeles de fondo exterior y suavizar solo la frontera exterior tocada
           for (let pIdx = 0; pIdx < totalPixels; pIdx++) {
             const idx = pIdx * 4;
             const a = data[idx + 3];
@@ -740,7 +745,6 @@
                 data[idx + 3] = Math.round(a * Math.min(1, Math.max(0, factor)));
               }
             } else {
-              // Borde exterior adyacente al fondo eliminado: suavizado leve sin tocar el interior
               const x = pIdx % w;
               const y = (pIdx - x) / w;
               const touchesBg =
@@ -906,8 +910,9 @@
     };
 
     function buildSheetsLayout() {
-      const charW = (parseFloat(document.getElementById("charW").value) || 2) * 10;
-      const charH = (parseFloat(document.getElementById("charH").value) || 3) * 10;
+      const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
+      const defaultCharW = defaultW * 10;
+      const defaultCharH = defaultH * 10;
       const gapX = (parseFloat(document.getElementById("gapX").value) || 2.2) * 10;
       const gapY = (parseFloat(document.getElementById("gapY").value) || 1.6) * 10;
       const fallbackColor = getCurrentTextColor();
@@ -943,6 +948,7 @@
       items.forEach((entry, index) => {
         let targetW = 0;
         let targetH = 0;
+        let itemCharH = defaultCharH;
 
         if (entry.type === "image") {
           targetW = Math.min((entry.wCm || 8) * 10, maxW - marginX);
@@ -950,8 +956,10 @@
         } else {
           const cleanText = (entry.text || "").trim().toUpperCase();
           if (!cleanText) return;
-          targetW = Math.min(cleanText.length * charW, maxW - marginX);
-          targetH = charH;
+          const itemCharW = entry.charW ? entry.charW * 10 : defaultCharW;
+          itemCharH = entry.charH ? entry.charH * 10 : defaultCharH;
+          targetW = Math.min(cleanText.length * itemCharW, maxW - marginX);
+          targetH = itemCharH;
         }
 
         const explicitSheet = parseInt(entry.targetSheet, 10) || 0;
@@ -992,6 +1000,7 @@
             type: "text",
             text: entry.text.trim().toUpperCase(),
             color: entry.color || fallbackColor,
+            charH: itemCharH,
             x: st.curX,
             y: st.curY,
             w: targetW,
@@ -1031,8 +1040,6 @@
     function createPreviewSvgElement(sheetData) {
       const svgNS = "http://www.w3.org/2000/svg";
       const fallbackColor = getCurrentTextColor();
-      const charH = (parseFloat(document.getElementById("charH").value) || 3) * 10;
-      const fontSize = (charH * 1.33).toFixed(2);
 
       const svg = document.createElementNS(svgNS, "svg");
       svg.setAttribute("xmlns", svgNS);
@@ -1043,7 +1050,6 @@
         .dtf-label {
           font-family: "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif;
           font-weight: 900;
-          font-size: ${fontSize}px;
           dominant-baseline: hanging;
         }
       `;
@@ -1060,10 +1066,13 @@
           imgEl.setAttribute("href", item.dataUrl);
           svg.appendChild(imgEl);
         } else {
+          const itemCharH = item.charH || item.h || 30;
+          const fontSize = (itemCharH * 1.33).toFixed(2);
           const t = document.createElementNS(svgNS, "text");
           t.setAttribute("x", item.x.toFixed(1));
           t.setAttribute("y", item.y.toFixed(1));
           t.setAttribute("class", "dtf-label");
+          t.setAttribute("style", `font-size: ${fontSize}px;`);
           t.setAttribute("fill", item.color || fallbackColor);
           t.setAttribute("textLength", item.w.toFixed(1));
           t.setAttribute("lengthAdjust", "spacingAndGlyphs");
@@ -1102,8 +1111,6 @@
         const scaleY = EXPORT_H / 580;
 
         const fallbackColor = getCurrentTextColor();
-        const charH = (parseFloat(document.getElementById("charH").value) || 3) * 10;
-        const fontPx = charH * 1.15 * scaleY;
 
         const loadedImgs = await Promise.all(
           sheetData.items.map(item => item.type === "image" ? loadCanvasImage(item.dataUrl) : Promise.resolve(null))
@@ -1121,6 +1128,8 @@
               ctx.drawImage(imgObj, pxX, pxY, pxW, pxH);
             }
           } else {
+            const itemCharH = item.charH || item.h || 30;
+            const fontPx = itemCharH * 1.15 * scaleY;
             ctx.save();
             ctx.fillStyle = item.color || fallbackColor;
             ctx.font = `900 ${fontPx.toFixed(2)}px "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif`;
@@ -1190,6 +1199,10 @@
         } else {
           const itemColor = (entry.color || getCurrentTextColor()).toUpperCase();
           const rgbLabel = hexToRgbString(itemColor);
+          const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
+          const wLabel = entry.charW || defaultW;
+          const hLabel = entry.charH || defaultH;
+
           const dot = document.createElement("span");
           dot.className = "color-dot";
           dot.style.backgroundColor = itemColor;
@@ -1197,7 +1210,7 @@
           info.appendChild(dot);
 
           const labelWrap = document.createElement("span");
-          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${itemColor} · ${sheetTag}</span>`;
+          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${wLabel}×${hLabel} cm · ${itemColor} · ${sheetTag}</span>`;
           info.appendChild(labelWrap);
         }
 
@@ -1349,8 +1362,9 @@
       if (!val) return;
       const chosenColor = getCurrentTextColor();
       const targetSheet = getSelectedTargetSheet("singleTargetSheet");
+      const { charW, charH } = getCurrentCharDims();
       for (let i = 0; i < qty; i++) {
-        items.push({ type: "text", text: val, color: chosenColor, targetSheet });
+        items.push({ type: "text", text: val, color: chosenColor, charW, charH, targetSheet });
       }
       input.value = "";
       document.getElementById("singleQty").value = 1;
@@ -1367,7 +1381,8 @@
       if (!lines.length) return;
       const chosenColor = getCurrentTextColor();
       const targetSheet = getSelectedTargetSheet("bulkTargetSheet");
-      lines.forEach(line => items.push({ type: "text", text: line, color: chosenColor, targetSheet }));
+      const { charW, charH } = getCurrentCharDims();
+      lines.forEach(line => items.push({ type: "text", text: line, color: chosenColor, charW, charH, targetSheet }));
       textarea.value = "";
       renderAll(targetSheet);
     };
@@ -1395,7 +1410,7 @@
       }
     };
 
-    ["charW", "charH", "gapX", "gapY"].forEach(id => {
+    ["gapX", "gapY"].forEach(id => {
       document.getElementById(id).addEventListener("change", () => renderAll());
     });
 
