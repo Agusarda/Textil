@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Armador de Planchas DTF Textil (100x58 cm @ 300 DPI)</title>
+  <!-- Google Fonts para estilos deportivos, cursivos y clásicos -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Kaushan+Script&family=Lobster&family=Oswald:wght@700&family=Pacifico&family=Playball&family=Yellowtail&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #121417;
@@ -99,6 +103,20 @@
       font-size: 14px;
       font-family: inherit;
     }
+    .font-preview-box {
+      background: #0e1013;
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      text-align: center;
+      font-size: 24px;
+      color: #fff;
+      min-height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
     .color-picker-wrap {
       display: flex;
       align-items: center;
@@ -116,13 +134,8 @@
       cursor: pointer;
       flex-shrink: 0;
     }
-    input[type="color"]::-webkit-color-swatch-wrapper {
-      padding: 0;
-    }
-    input[type="color"]::-webkit-color-swatch {
-      border: none;
-      border-radius: 4px;
-    }
+    input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+    input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
     .rgb-readout {
       font-size: 11.5px;
       color: var(--muted);
@@ -421,14 +434,20 @@
     <div class="card">
       <div class="row">
         <div style="flex: 3;">
-          <label for="singleName">Agregar nombre (se pasa a MAYÚSCULA)</label>
-          <input type="text" id="singleName" placeholder="Ej: BAUTI A. 6" />
+          <label for="singleName">Agregar nombre / palabra</label>
+          <input type="text" id="singleName" placeholder="Ej: Midland o BAUTI A. 6" />
         </div>
         <div style="flex: 1;">
           <label for="singleQty">Cant.</label>
           <input type="number" id="singleQty" value="1" min="1" max="100" />
         </div>
       </div>
+
+      <label class="check-row">
+        <span>Forzar todo a MAYÚSCULA</span>
+        <input type="checkbox" id="forceUppercaseToggle" checked />
+      </label>
+
       <div>
         <label for="singleTargetSheet">Hoja destino</label>
         <select class="sheet-target-select" id="singleTargetSheet"></select>
@@ -439,7 +458,7 @@
     <!-- Pegar lista masiva -->
     <div class="card">
       <label for="bulkNames">Pegar varios nombres (uno por línea)</label>
-      <textarea id="bulkNames" placeholder="JUAN 10&#10;PEDRO 9&#10;CAT 2013 LUCAS"></textarea>
+      <textarea id="bulkNames" placeholder="JUAN 10&#10;PEDRO 9&#10;Midland"></textarea>
       <div>
         <label for="bulkTargetSheet">Hoja destino</label>
         <select class="sheet-target-select" id="bulkTargetSheet"></select>
@@ -447,8 +466,25 @@
       <button class="btn-blue" id="btnAddBulk">+ Agregar lista completa</button>
     </div>
 
-    <!-- Configuración de medidas, color y borde -->
+    <!-- Configuración de fuente, medidas, color y borde -->
     <div class="card">
+      <div>
+        <label for="fontFamilySelect">Fuente de letra (próximos textos)</label>
+        <select id="fontFamilySelect">
+          <option value="Arial Black">Arial Black (Clásica camiseta)</option>
+          <option value="Lobster">Lobster (Cursiva gruesa estilo Midland)</option>
+          <option value="Pacifico">Pacifico (Cursiva retro suave)</option>
+          <option value="Yellowtail">Yellowtail (Cursiva deportiva vintage)</option>
+          <option value="Kaushan Script">Kaushan Script (Pincel deportivo)</option>
+          <option value="Playball">Playball (Béisbol / Fútbol clásico)</option>
+          <option value="Bebas Neue">Bebas Neue (Alta condensada)</option>
+          <option value="Oswald">Oswald (Deportiva moderna)</option>
+          <option value="Anton">Anton (Impacto grueso)</option>
+          <option value="Impact">Impact (Condensada pesada)</option>
+        </select>
+        <div class="font-preview-box" id="fontPreviewBox" style="margin-top: 6px;">Midland</div>
+      </div>
+
       <div class="row">
         <div>
           <label for="charW">Ancho letra próximos textos (cm)</label>
@@ -479,7 +515,6 @@
         </div>
       </div>
 
-      <!-- NUEVO: Borde exterior para palabras -->
       <div class="row">
         <div style="flex: 1.7;">
           <label for="strokeColor">Color borde (contorno)</label>
@@ -520,14 +555,52 @@
   </main>
 
   <script>
-    const STORAGE_KEY = "dtf_planchas_items_v3";
+    const STORAGE_KEY = "dtf_planchas_items_v4";
     const EXPORT_W = 11811; // 100 cm @ 300 DPI
     const EXPORT_H = 6850;  // 58 cm @ 300 DPI
+
+    const SCRIPT_FONTS = new Set(["Lobster", "Pacifico", "Yellowtail", "Kaushan Script", "Playball"]);
 
     let items = [];
     let pendingImages = [];
     let extraEmptySheets = 0;
     let activePreviewSheet = 0;
+
+    function getFontCssStack(fontName) {
+      const f = fontName || "Arial Black";
+      if (f === "Arial Black") return '"Arial Black", Impact, "Helvetica Neue", Arial, sans-serif';
+      if (f === "Impact") return 'Impact, "Arial Black", sans-serif';
+      if (SCRIPT_FONTS.has(f)) return `"${f}", cursive`;
+      return `"${f}", "Arial Black", sans-serif`;
+    }
+
+    function getFontWeight(fontName) {
+      const f = fontName || "Arial Black";
+      if (SCRIPT_FONTS.has(f) || f === "Bebas Neue" || f === "Anton" || f === "Impact") {
+        return "400";
+      }
+      return "700";
+    }
+
+    function getCurrentFontFamily() {
+      return document.getElementById("fontFamilySelect").value || "Arial Black";
+    }
+
+    function formatInputText(raw) {
+      const clean = (raw || "").trim();
+      if (!clean) return "";
+      const forceUpper = document.getElementById("forceUppercaseToggle").checked;
+      return forceUpper ? clean.toUpperCase() : clean;
+    }
+
+    function updateFontPreviewBox() {
+      const font = getCurrentFontFamily();
+      const box = document.getElementById("fontPreviewBox");
+      const sampleText = document.getElementById("singleName").value.trim() || "Midland";
+      box.style.fontFamily = getFontCssStack(font);
+      box.style.fontWeight = getFontWeight(font);
+      box.textContent = sampleText;
+    }
 
     function hexToRgbString(hex) {
       const clean = (hex || "#FFFFFF").replace("#", "");
@@ -612,13 +685,14 @@
       const defaultColor = getCurrentTextColor();
       const { strokeColor: defaultStrokeColor, strokeWidthMm: defaultStrokeWidth } = getCurrentStrokeStyle();
       const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
-      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v2");
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v3") || localStorage.getItem("dtf_planchas_items_v2");
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed)) {
             items = parsed.map((entry) => ({
               ...entry,
+              fontFamily: entry.type === "text" ? (entry.fontFamily || "Arial Black") : undefined,
               color: entry.type === "text" ? (entry.color || defaultColor) : undefined,
               strokeColor: entry.type === "text" ? (entry.strokeColor || defaultStrokeColor) : undefined,
               strokeWidthMm: entry.type === "text" ? (parseFloat(entry.strokeWidthMm) || defaultStrokeWidth) : undefined,
@@ -626,7 +700,6 @@
               charH: entry.type === "text" ? (parseFloat(entry.charH) || defaultH) : undefined,
               targetSheet: parseInt(entry.targetSheet, 10) > 0 ? parseInt(entry.targetSheet, 10) : 0
             }));
-            return;
           }
         } catch (e) {}
       }
@@ -712,12 +785,7 @@
           const data = imgData.data;
           const totalPixels = w * h;
 
-          const cornerCoords = [
-            0,
-            w - 1,
-            (h - 1) * w,
-            (h - 1) * w + (w - 1)
-          ];
+          const cornerCoords = [0, w - 1, (h - 1) * w, (h - 1) * w + (w - 1)];
 
           let rSum = 0, gSum = 0, bSum = 0, validCorners = 0;
           for (const pIdx of cornerCoords) {
@@ -1005,14 +1073,13 @@
         let targetH = 0;
         let itemCharH = defaultCharH;
         const strokeWidthMm = entry.type === "text" ? (parseFloat(entry.strokeWidthMm) || 0) : 0;
-        // Pad extra del borde en unidades SVG (1 mm = 1 unidad en viewBox 1000x580)
         const strokePad = strokeWidthMm;
 
         if (entry.type === "image") {
           targetW = Math.min((entry.wCm || 8) * 10, maxW - marginX);
           targetH = Math.min((entry.hCm || 8) * 10, maxH - marginY);
         } else {
-          const cleanText = (entry.text || "").trim().toUpperCase();
+          const cleanText = (entry.text || "").trim();
           if (!cleanText) return;
           const itemCharW = entry.charW ? entry.charW * 10 : defaultCharW;
           itemCharH = entry.charH ? entry.charH * 10 : defaultCharH;
@@ -1059,7 +1126,8 @@
         } else {
           st.items.push({
             type: "text",
-            text: entry.text.trim().toUpperCase(),
+            text: entry.text.trim(),
+            fontFamily: entry.fontFamily || "Arial Black",
             color: entry.color || fallbackColor,
             strokeColor: entry.strokeColor || fallbackStrokeColor,
             strokeWidthMm,
@@ -1112,8 +1180,6 @@
       const style = document.createElementNS(svgNS, "style");
       style.textContent = `
         .dtf-label {
-          font-family: "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif;
-          font-weight: 900;
           dominant-baseline: hanging;
           paint-order: stroke fill;
           stroke-linejoin: round;
@@ -1136,16 +1202,20 @@
           const itemCharH = item.charH || item.h || 30;
           const fontSize = (itemCharH * 1.33).toFixed(2);
           const strokeWidthMm = parseFloat(item.strokeWidthMm) || 0;
+          const fontName = item.fontFamily || "Arial Black";
+          const cssFont = getFontCssStack(fontName);
+          const cssWeight = getFontWeight(fontName);
 
           const t = document.createElementNS(svgNS, "text");
           t.setAttribute("x", item.x.toFixed(1));
           t.setAttribute("y", item.y.toFixed(1));
           t.setAttribute("class", "dtf-label");
-          t.setAttribute("style", `font-size: ${fontSize}px;`);
+          t.style.fontFamily = cssFont;
+          t.style.fontWeight = cssWeight;
+          t.style.fontSize = `${fontSize}px`;
           t.setAttribute("fill", item.color || fallbackColor);
 
           if (strokeWidthMm > 0) {
-            // Multiplicamos por 2 porque paint-order="stroke fill" oculta la mitad interior del trazo
             t.setAttribute("stroke", item.strokeColor || fallbackStrokeColor);
             t.setAttribute("stroke-width", (strokeWidthMm * 2).toFixed(2));
           }
@@ -1177,6 +1247,10 @@
       }
 
       try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+
         const canvas = document.createElement("canvas");
         canvas.width = EXPORT_W;
         canvas.height = EXPORT_H;
@@ -1208,12 +1282,14 @@
             const itemCharH = item.charH || item.h || 30;
             const fontPx = itemCharH * 1.15 * scaleY;
             const strokeWidthMm = parseFloat(item.strokeWidthMm) || 0;
+            const fontName = item.fontFamily || "Arial Black";
+            const cssFont = getFontCssStack(fontName);
+            const cssWeight = getFontWeight(fontName);
 
             ctx.save();
-            ctx.font = `900 ${fontPx.toFixed(2)}px "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif`;
+            ctx.font = `${cssWeight} ${fontPx.toFixed(2)}px ${cssFont}`;
             ctx.textBaseline = "top";
 
-            // Dibujar primero el borde (x2 para que el borde visible exterior mida exactamente strokeWidthMm)
             if (strokeWidthMm > 0) {
               ctx.lineJoin = "round";
               ctx.miterLimit = 2;
@@ -1289,6 +1365,7 @@
           const itemColor = (entry.color || getCurrentTextColor()).toUpperCase();
           const strokeWidthMm = parseFloat(entry.strokeWidthMm) || 0;
           const strokeColor = (entry.strokeColor || getCurrentStrokeStyle().strokeColor).toUpperCase();
+          const fontName = entry.fontFamily || "Arial Black";
           const rgbLabel = hexToRgbString(itemColor);
           const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
           const wLabel = entry.charW || defaultW;
@@ -1299,15 +1376,15 @@
           dot.style.backgroundColor = itemColor;
           if (strokeWidthMm > 0) {
             dot.style.border = `2.5px solid ${strokeColor}`;
-            dot.title = `Relleno: ${itemColor} (${rgbLabel}) · Borde: ${strokeColor} (${strokeWidthMm} mm)`;
+            dot.title = `Fuente: ${fontName} · Relleno: ${itemColor} (${rgbLabel}) · Borde: ${strokeColor} (${strokeWidthMm} mm)`;
           } else {
-            dot.title = `Color: ${itemColor} (${rgbLabel}) · Sin borde`;
+            dot.title = `Fuente: ${fontName} · Color: ${itemColor} (${rgbLabel}) · Sin borde`;
           }
           info.appendChild(dot);
 
           const strokeInfo = strokeWidthMm > 0 ? ` · Borde ${strokeWidthMm}mm (${strokeColor})` : "";
           const labelWrap = document.createElement("span");
-          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${wLabel}×${hLabel} cm · ${itemColor}${strokeInfo} · ${sheetTag}</span>`;
+          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${fontName} · ${wLabel}×${hLabel} cm · ${itemColor}${strokeInfo} · ${sheetTag}</span>`;
           info.appendChild(labelWrap);
         }
 
@@ -1326,7 +1403,7 @@
         const btnEdit = document.createElement("button");
         btnEdit.className = "mini-btn";
         btnEdit.textContent = "✎";
-        btnEdit.title = entry.type === "image" ? "Cambiar tamaño o hoja" : "Editar nombre, colores, borde u hoja";
+        btnEdit.title = entry.type === "image" ? "Cambiar tamaño o hoja" : "Editar nombre, fuente, colores, borde u hoja";
         btnEdit.onclick = () => {
           if (entry.type === "image") {
             const newWStr = prompt(`Nuevo ANCHO en cm para "${entry.name}" (alto se ajusta proporcional):`, entry.wCm);
@@ -1344,9 +1421,17 @@
             }
             renderAll();
           } else {
-            const edited = prompt("Editar nombre:", entry.text);
+            const edited = prompt("Editar texto:", entry.text);
             if (edited !== null && edited.trim() !== "") {
-              entry.text = edited.trim().toUpperCase();
+              entry.text = edited.trim();
+            }
+
+            const fontAns = prompt(
+              `Fuente (Arial Black, Lobster, Pacifico, Yellowtail, Kaushan Script, Playball, Bebas Neue, Oswald, Anton, Impact):`,
+              entry.fontFamily || getCurrentFontFamily()
+            );
+            if (fontAns !== null && fontAns.trim() !== "") {
+              entry.fontFamily = fontAns.trim();
             }
 
             const colorAns = prompt(
@@ -1462,8 +1547,9 @@
     document.getElementById("btnAddSingle").onclick = () => {
       const input = document.getElementById("singleName");
       const qty = Math.max(1, parseInt(document.getElementById("singleQty").value) || 1);
-      const val = input.value.trim().toUpperCase();
+      const val = formatInputText(input.value);
       if (!val) return;
+      const fontFamily = getCurrentFontFamily();
       const chosenColor = getCurrentTextColor();
       const { strokeColor, strokeWidthMm } = getCurrentStrokeStyle();
       const targetSheet = getSelectedTargetSheet("singleTargetSheet");
@@ -1472,6 +1558,7 @@
         items.push({
           type: "text",
           text: val,
+          fontFamily,
           color: chosenColor,
           strokeColor,
           strokeWidthMm,
@@ -1482,6 +1569,7 @@
       }
       input.value = "";
       document.getElementById("singleQty").value = 1;
+      updateFontPreviewBox();
       renderAll(targetSheet);
     };
 
@@ -1489,10 +1577,14 @@
       if (e.key === "Enter") document.getElementById("btnAddSingle").click();
     });
 
+    document.getElementById("singleName").addEventListener("input", updateFontPreviewBox);
+    document.getElementById("fontFamilySelect").addEventListener("change", updateFontPreviewBox);
+
     document.getElementById("btnAddBulk").onclick = () => {
       const textarea = document.getElementById("bulkNames");
-      const lines = textarea.value.split(/\r?\n/).map(l => l.trim().toUpperCase()).filter(Boolean);
+      const lines = textarea.value.split(/\r?\n/).map(l => formatInputText(l)).filter(Boolean);
       if (!lines.length) return;
+      const fontFamily = getCurrentFontFamily();
       const chosenColor = getCurrentTextColor();
       const { strokeColor, strokeWidthMm } = getCurrentStrokeStyle();
       const targetSheet = getSelectedTargetSheet("bulkTargetSheet");
@@ -1500,6 +1592,7 @@
       lines.forEach(line => items.push({
         type: "text",
         text: line,
+        fontFamily,
         color: chosenColor,
         strokeColor,
         strokeWidthMm,
@@ -1554,7 +1647,6 @@
       syncColorInputs(getCurrentTextColor());
     });
 
-    // Eventos para el selector de color de borde
     document.getElementById("strokeColor").addEventListener("input", (e) => {
       syncStrokeColorInputs(e.target.value);
     });
@@ -1572,6 +1664,7 @@
     });
 
     loadItems();
+    updateFontPreviewBox();
     renderAll();
   </script>
 </body>
