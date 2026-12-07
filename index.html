@@ -103,6 +103,10 @@
       font-size: 14px;
       font-family: inherit;
     }
+    input:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
     .font-preview-box {
       background: #0e1013;
       border: 1px dashed var(--border);
@@ -116,6 +120,16 @@
       align-items: center;
       justify-content: center;
       overflow: hidden;
+    }
+    .live-measure-pill {
+      font-size: 11.5px;
+      color: #69f0ae;
+      background: rgba(0, 200, 83, 0.1);
+      border: 1px solid rgba(0, 200, 83, 0.3);
+      border-radius: 5px;
+      padding: 5px 8px;
+      text-align: center;
+      font-family: monospace;
     }
     .color-picker-wrap {
       display: flex;
@@ -412,16 +426,6 @@
       display: block;
     }
 
-    #measureSvg {
-      position: fixed;
-      left: -99999px;
-      top: -99999px;
-      width: 1000px;
-      height: 580px;
-      visibility: hidden;
-      pointer-events: none;
-    }
-
     @media (max-width: 900px) {
       body { grid-template-columns: 1fr; }
       aside { position: static; height: auto; }
@@ -429,8 +433,6 @@
   </style>
 </head>
 <body>
-
-  <svg id="measureSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580"></svg>
 
   <aside>
     <div>
@@ -521,7 +523,7 @@
       <button class="btn-blue" id="btnAddBulk">+ Agregar lista completa</button>
     </div>
 
-    <!-- Configuración de fuente, medidas, color y borde -->
+    <!-- Configuración de fuente, medidas exactas, color y borde -->
     <div class="card">
       <div>
         <label for="fontFamilySelect">Fuente de letra (próximos textos)</label>
@@ -538,18 +540,28 @@
           <option value="Impact">Impact (Condensada pesada)</option>
         </select>
         <div class="font-preview-box" id="fontPreviewBox" style="margin-top: 6px;">Midland</div>
+        <div class="live-measure-pill" id="liveMeasurePill" style="margin-top: 6px;">Medida exacta: calculando...</div>
+      </div>
+
+      <div>
+        <label for="textSizeMode">Modo de medida exacta en cm</label>
+        <select id="textSizeMode">
+          <option value="proportional">Alto exacto en cm (ancho proporcional natural)</option>
+          <option value="exact_box">Ancho total × Alto exactos en cm</option>
+        </select>
       </div>
 
       <div class="row">
-        <div>
-          <label for="charW">Ancho letra próximos textos (cm)</label>
-          <input type="number" id="charW" value="2" step="0.1" min="0.5" max="15" />
+        <div id="targetWidthWrap" style="display: none;">
+          <label for="targetTextW">Ancho total palabra (cm)</label>
+          <input type="number" id="targetTextW" value="15" step="0.1" min="1" max="97" />
         </div>
         <div>
-          <label for="charH">Alto letra próximos textos (cm)</label>
-          <input type="number" id="charH" value="3" step="0.1" min="0.5" max="15" />
+          <label for="targetTextH">Alto exacto letra (cm)</label>
+          <input type="number" id="targetTextH" value="3" step="0.1" min="0.5" max="55" />
         </div>
       </div>
+
       <div class="row">
         <div>
           <label for="gapX">Sep. horizontal (cm)</label>
@@ -615,12 +627,16 @@
   </main>
 
   <script>
-    const STORAGE_KEY = "dtf_planchas_items_v7";
+    const STORAGE_KEY = "dtf_planchas_items_v8";
     const EXPORT_W = 11811; // 100 cm @ 300 DPI
     const EXPORT_H = 6850;  // 58 cm @ 300 DPI
 
     const SCRIPT_FONTS = new Set(["Lobster", "Pacifico", "Yellowtail", "Kaushan Script", "Playball"]);
-    const measureCache = new Map();
+    const glyphMetricsCache = new Map();
+
+    // Canvas reutilizable para medir píxeles reales de tinta
+    const probeCanvas = document.createElement("canvas");
+    const probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true });
 
     let items = [];
     let pendingImages = [];
@@ -654,65 +670,166 @@
       return forceUpper ? clean.toUpperCase() : clean;
     }
 
+    /**
+     * Mide los límites EXACTOS de tinta dibujada (píxel a píxel) de un texto a fontSize=100px
+     * para obtener:
+     * - inkHeightRatio: relación real entre el alto visible de tinta y el font-size
+     * - aspectRatio: ancho real de tinta / alto real de tinta (incluyendo el contorno)
+     * - offsetXRatio, offsetYRatio: desplazamiento desde el punto (x, y) de canvas/SVG hasta el borde superior izquierdo de la tinta
+     */
+    function getExactInkMetrics(text, fontFamily, strokeRatioToFont = 0) {
+      const cleanText = (text || "").trim();
+      if (!cleanText) {
+        return { inkHeightRatio: 0.75, aspectRatio: 1, offsetXRatio: 0, offsetYRatio: 0 };
+      }
+
+      const key = `${cleanText}__${fontFamily}__${strokeRatioToFont.toFixed(4)}`;
+      if (glyphMetricsCache.has(key)) return glyphMetricsCache.get(key);
+
+      const refFontPx = 100;
+      const cssFont = getFontCssStack(fontFamily);
+      const cssWeight = getFontWeight(fontFamily);
+      const strokePx = strokeRatioToFont * refFontPx;
+
+      probeCtx.font = `${cssWeight} ${refFontPx}px ${cssFont}`;
+      const m = probeCtx.measureText(cleanText);
+      const estW = Math.ceil((m.width || cleanText.length * 60) + strokePx * 4 + 120);
+      const estH = Math.ceil(refFontPx * 2.2 + strokePx * 4);
+
+      probeCanvas.width = Math.max(120, estW);
+      probeCanvas.height = Math.max(120, estH);
+
+      const originX = Math.ceil(strokePx * 2 + 40);
+      const originY = Math.ceil(strokePx * 2 + 40);
+
+      probeCtx.clearRect(0, 0, probeCanvas.width, probeCanvas.height);
+      probeCtx.font = `${cssWeight} ${refFontPx}px ${cssFont}`;
+      probeCtx.textBaseline = "top";
+      probeCtx.textAlign = "left";
+
+      if (strokePx > 0) {
+        probeCtx.lineJoin = "round";
+        probeCtx.miterLimit = 2;
+        probeCtx.strokeStyle = "#FFFFFF";
+        probeCtx.lineWidth = strokePx * 2;
+        probeCtx.strokeText(cleanText, originX, originY);
+      }
+
+      probeCtx.fillStyle = "#FFFFFF";
+      probeCtx.fillText(cleanText, originX, originY);
+
+      const imgData = probeCtx.getImageData(0, 0, probeCanvas.width, probeCanvas.height).data;
+      let minX = probeCanvas.width;
+      let minY = probeCanvas.height;
+      let maxX = -1;
+      let maxY = -1;
+
+      for (let y = 0; y < probeCanvas.height; y++) {
+        const rowOffset = y * probeCanvas.width * 4;
+        for (let x = 0; x < probeCanvas.width; x++) {
+          if (imgData[rowOffset + x * 4 + 3] > 8) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      let result;
+      if (maxX >= minX && maxY >= minY) {
+        const inkW = maxX - minX + 1;
+        const inkH = maxY - minY + 1;
+        result = {
+          inkHeightRatio: inkH / refFontPx,
+          aspectRatio: inkW / inkH,
+          offsetXRatio: (minX - originX) / refFontPx,
+          offsetYRatio: (minY - originY) / refFontPx
+        };
+      } else {
+        result = {
+          inkHeightRatio: 0.75,
+          aspectRatio: Math.max(0.5, cleanText.length * 0.65),
+          offsetXRatio: 0,
+          offsetYRatio: 0.1
+        };
+      }
+
+      glyphMetricsCache.set(key, result);
+      return result;
+    }
+
+    /**
+     * Calcula la geometría exacta en unidades de plancha (1000 x 580, donde 10 unidades = 1 cm)
+     * para que el rectángulo visual [x, y, w, h] coincida 1:1 con la tinta renderizada y con la regla.
+     */
+    function computeExactTextGeometry(entry, maxAllowedWUnits, maxAllowedHUnits) {
+      const cleanText = (entry.text || "").trim();
+      const fontFamily = entry.fontFamily || "Arial Black";
+      const strokeWidthMm = Math.max(0, parseFloat(entry.strokeWidthMm) || 0);
+      const sizeMode = entry.sizeMode || "proportional";
+
+      const desiredHUnits = Math.min(maxAllowedHUnits, Math.max(5, (parseFloat(entry.targetH) || 3) * 10));
+      const desiredWUnits = Math.min(maxAllowedWUnits, Math.max(5, (parseFloat(entry.targetW) || 15) * 10));
+
+      // Estimación inicial de fontSize en unidades de plancha (1 unidad = 1 mm)
+      const baseMetrics = getExactInkMetrics(cleanText, fontFamily, 0);
+      let fontSizeUnits = desiredHUnits / Math.max(0.2, baseMetrics.inkHeightRatio);
+
+      // Refinamiento iterativo teniendo en cuenta el grosor real del borde en mm
+      let metrics = baseMetrics;
+      for (let iter = 0; iter < 3; iter++) {
+        const strokeRatio = strokeWidthMm / Math.max(1, fontSizeUnits);
+        metrics = getExactInkMetrics(cleanText, fontFamily, strokeRatio);
+        fontSizeUnits = desiredHUnits / Math.max(0.2, metrics.inkHeightRatio);
+      }
+
+      const naturalWUnits = desiredHUnits * metrics.aspectRatio;
+      let finalWUnits = naturalWUnits;
+      let finalHUnits = desiredHUnits;
+      let scaleX = 1;
+
+      if (sizeMode === "exact_box") {
+        finalWUnits = desiredWUnits;
+        scaleX = finalWUnits / Math.max(0.1, naturalWUnits);
+      } else if (finalWUnits > maxAllowedWUnits) {
+        // Si la palabra es más ancha que la hoja (100 cm), escala proporcionalmente para no salirse
+        const fitFactor = maxAllowedWUnits / finalWUnits;
+        finalWUnits *= fitFactor;
+        finalHUnits *= fitFactor;
+        fontSizeUnits *= fitFactor;
+      }
+
+      return {
+        fontSizeUnits,
+        wUnits: finalWUnits,
+        hUnits: finalHUnits,
+        scaleX,
+        offsetXUnits: metrics.offsetXRatio * fontSizeUnits * scaleX,
+        offsetYUnits: metrics.offsetYRatio * fontSizeUnits,
+        wCm: +(finalWUnits / 10).toFixed(1),
+        hCm: +(finalHUnits / 10).toFixed(1)
+      };
+    }
+
     function updateFontPreviewBox() {
       const font = getCurrentFontFamily();
       const box = document.getElementById("fontPreviewBox");
-      const sampleText = document.getElementById("singleName").value.trim() || "Midland";
+      const rawSample = document.getElementById("singleName").value.trim() || "Midland";
+      const sampleText = formatInputText(rawSample) || "Midland";
       box.style.fontFamily = getFontCssStack(font);
       box.style.fontWeight = getFontWeight(font);
       box.textContent = sampleText;
-    }
 
-    function measureTextExactCm(text, fontFamily, charHUnits, strokeWidthMm = 0) {
-      const cleanText = (text || "").trim();
-      if (!cleanText) return { wCm: 0, hCm: 0, wUnits: 0, hUnits: 0 };
-
-      const key = `${cleanText}__${fontFamily}__${charHUnits.toFixed(2)}__${strokeWidthMm}`;
-      if (measureCache.has(key)) return measureCache.get(key);
-
-      const svgNS = "http://www.w3.org/2000/svg";
-      const measureSvg = document.getElementById("measureSvg");
-      measureSvg.innerHTML = "";
-
-      const t = document.createElementNS(svgNS, "text");
-      t.setAttribute("x", "50");
-      t.setAttribute("y", "50");
-      t.setAttribute("dominant-baseline", "hanging");
-      t.setAttribute("paint-order", "stroke fill");
-      t.setAttribute("stroke-linejoin", "round");
-      t.setAttribute("stroke-linecap", "round");
-      t.style.fontFamily = getFontCssStack(fontFamily);
-      t.style.fontWeight = getFontWeight(fontFamily);
-      t.style.fontSize = `${(charHUnits * 1.33).toFixed(2)}px`;
-      if (strokeWidthMm > 0) {
-        t.setAttribute("stroke", "#000000");
-        t.setAttribute("stroke-width", (strokeWidthMm * 2).toFixed(2));
-      }
-      t.textContent = cleanText;
-      measureSvg.appendChild(t);
-
-      let wUnits = cleanText.length * 20;
-      let hUnits = charHUnits;
-
-      try {
-        if (typeof t.getBBox === "function") {
-          const bbox = t.getBBox();
-          if (bbox && bbox.width > 0 && bbox.height > 0) {
-            wUnits = bbox.width;
-            hUnits = bbox.height;
-          }
-        }
-      } catch (e) {}
-
-      const result = {
-        wUnits,
-        hUnits,
-        wCm: +(wUnits / 10).toFixed(1),
-        hCm: +(hUnits / 10).toFixed(1)
-      };
-
-      measureCache.set(key, result);
-      return result;
+      const { strokeWidthMm } = getCurrentStrokeStyle();
+      const { sizeMode, targetW, targetH } = getCurrentTextDimensionsConfig();
+      const geom = computeExactTextGeometry(
+        { text: sampleText, fontFamily: font, strokeWidthMm, sizeMode, targetW, targetH },
+        976,
+        556
+      );
+      document.getElementById("liveMeasurePill").textContent =
+        `Medida real de "${sampleText}": ${geom.wCm} × ${geom.hCm} cm`;
     }
 
     function hexToRgbString(hex) {
@@ -757,10 +874,17 @@
       return { strokeColor, strokeWidthMm };
     }
 
-    function getCurrentCharDims() {
-      const charW = Math.min(15, Math.max(0.5, parseFloat(document.getElementById("charW").value) || 2));
-      const charH = Math.min(15, Math.max(0.5, parseFloat(document.getElementById("charH").value) || 3));
-      return { charW, charH };
+    function getCurrentTextDimensionsConfig() {
+      const sizeMode = document.getElementById("textSizeMode").value || "proportional";
+      const targetW = Math.min(97, Math.max(1, parseFloat(document.getElementById("targetTextW").value) || 15));
+      const targetH = Math.min(55, Math.max(0.5, parseFloat(document.getElementById("targetTextH").value) || 3));
+      return { sizeMode, targetW, targetH };
+    }
+
+    function syncSizeModeUi() {
+      const mode = document.getElementById("textSizeMode").value;
+      document.getElementById("targetWidthWrap").style.display = mode === "exact_box" ? "block" : "none";
+      updateFontPreviewBox();
     }
 
     function syncColorInputs(hexVal) {
@@ -797,8 +921,10 @@
     function loadItems() {
       const defaultColor = getCurrentTextColor();
       const { strokeColor: defaultStrokeColor, strokeWidthMm: defaultStrokeWidth } = getCurrentStrokeStyle();
-      const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
-      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v6") || localStorage.getItem("dtf_planchas_items_v5");
+      const { sizeMode: defaultMode, targetW: defaultW, targetH: defaultH } = getCurrentTextDimensionsConfig();
+      const saved = localStorage.getItem(STORAGE_KEY)
+        || localStorage.getItem("dtf_planchas_items_v7")
+        || localStorage.getItem("dtf_planchas_items_v6");
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
@@ -809,8 +935,9 @@
               color: entry.type === "text" ? (entry.color || defaultColor) : undefined,
               strokeColor: entry.type === "text" ? (entry.strokeColor || defaultStrokeColor) : undefined,
               strokeWidthMm: entry.type === "text" ? (parseFloat(entry.strokeWidthMm) || defaultStrokeWidth) : undefined,
-              charW: entry.type === "text" ? (parseFloat(entry.charW) || defaultW) : undefined,
-              charH: entry.type === "text" ? (parseFloat(entry.charH) || defaultH) : undefined,
+              sizeMode: entry.type === "text" ? (entry.sizeMode || defaultMode) : undefined,
+              targetW: entry.type === "text" ? (parseFloat(entry.targetW) || defaultW) : undefined,
+              targetH: entry.type === "text" ? (parseFloat(entry.targetH || entry.charH) || defaultH) : undefined,
               targetSheet: parseInt(entry.targetSheet, 10) > 0 ? parseInt(entry.targetSheet, 10) : 0
             }));
           }
@@ -1145,9 +1272,6 @@
     };
 
     function buildSheetsLayout() {
-      const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
-      const defaultCharW = defaultW * 10;
-      const defaultCharH = defaultH * 10;
       const gapX = (parseFloat(document.getElementById("gapX").value) || 2.2) * 10;
       const gapY = (parseFloat(document.getElementById("gapY").value) || 1.6) * 10;
       const fallbackColor = getCurrentTextColor();
@@ -1159,6 +1283,8 @@
       const marginY = 12;
       const maxW = sheetW - marginX;
       const maxH = sheetH - marginY;
+      const maxAllowedW = maxW - marginX;
+      const maxAllowedH = maxH - marginY;
 
       const sheetStates = [];
       function ensureSheetState(sheetIdx, isPreviewOnly = false) {
@@ -1182,34 +1308,28 @@
       let autoSheetIdx = 0;
 
       items.forEach((entry, index) => {
-        let targetW = 0;
-        let targetH = 0;
-        let itemCharH = defaultCharH;
+        let boxW = 0;
+        let boxH = 0;
+        let textGeom = null;
         let measuredCm = null;
-        const strokeWidthMm = entry.type === "text" ? (parseFloat(entry.strokeWidthMm) || 0) : 0;
-        const strokePad = strokeWidthMm;
 
         if (entry.type === "image") {
-          targetW = Math.min((entry.wCm || 8) * 10, maxW - marginX);
-          targetH = Math.min((entry.hCm || 8) * 10, maxH - marginY);
+          boxW = Math.min((entry.wCm || 8) * 10, maxAllowedW);
+          boxH = Math.min((entry.hCm || 8) * 10, maxAllowedH);
           measuredCm = {
-            wCm: +(targetW / 10).toFixed(1),
-            hCm: +(targetH / 10).toFixed(1)
+            wCm: +(boxW / 10).toFixed(1),
+            hCm: +(boxH / 10).toFixed(1)
           };
           entry._measuredCm = measuredCm;
         } else {
           const cleanText = (entry.text || "").trim();
           if (!cleanText) return;
-          const itemCharW = entry.charW ? entry.charW * 10 : defaultCharW;
-          itemCharH = entry.charH ? entry.charH * 10 : defaultCharH;
-          targetW = Math.min(cleanText.length * itemCharW, maxW - marginX);
-          targetH = itemCharH;
-          measuredCm = measureTextExactCm(cleanText, entry.fontFamily || "Arial Black", itemCharH, strokeWidthMm);
+          textGeom = computeExactTextGeometry(entry, maxAllowedW, maxAllowedH);
+          boxW = textGeom.wUnits;
+          boxH = textGeom.hUnits;
+          measuredCm = { wCm: textGeom.wCm, hCm: textGeom.hCm };
           entry._measuredCm = measuredCm;
         }
-
-        const boxW = targetW + strokePad;
-        const boxH = targetH + strokePad;
 
         const explicitSheet = parseInt(entry.targetSheet, 10) || 0;
         const isExplicit = explicitSheet > 0;
@@ -1240,8 +1360,8 @@
             dataUrl: entry.dataUrl,
             x: st.curX,
             y: st.curY,
-            w: targetW,
-            h: targetH,
+            w: boxW,
+            h: boxH,
             measuredCm,
             index
           });
@@ -1252,12 +1372,15 @@
             fontFamily: entry.fontFamily || "Arial Black",
             color: entry.color || fallbackColor,
             strokeColor: entry.strokeColor || fallbackStrokeColor,
-            strokeWidthMm,
-            charH: itemCharH,
-            x: st.curX + strokePad / 2,
-            y: st.curY + strokePad / 2,
-            w: targetW,
-            h: targetH,
+            strokeWidthMm: parseFloat(entry.strokeWidthMm) || 0,
+            fontSizeUnits: textGeom.fontSizeUnits,
+            scaleX: textGeom.scaleX,
+            offsetXUnits: textGeom.offsetXUnits,
+            offsetYUnits: textGeom.offsetYUnits,
+            x: st.curX,
+            y: st.curY,
+            w: boxW,
+            h: boxH,
             measuredCm,
             index
           });
@@ -1291,7 +1414,6 @@
       }));
     }
 
-    // Dibuja reglas con píxeles reales medidos desde el contenedor de la plancha
     function drawSyncedRulers(topContainer, leftContainer, previewEl) {
       const rect = previewEl.getBoundingClientRect();
       const wPx = Math.max(100, rect.width);
@@ -1393,14 +1515,20 @@
       const style = document.createElementNS(svgNS, "style");
       style.textContent = `
         .dtf-label {
-          dominant-baseline: hanging;
+          dominant-baseline: text-before-edge;
           paint-order: stroke fill;
           stroke-linejoin: round;
           stroke-linecap: round;
         }
+        .dim-box {
+          fill: none;
+          stroke: rgba(105, 240, 174, 0.35);
+          stroke-width: 0.6;
+          stroke-dasharray: 2 2;
+        }
         .dim-tag-bg {
-          fill: rgba(14, 16, 19, 0.88);
-          stroke: rgba(105, 240, 174, 0.55);
+          fill: rgba(14, 16, 19, 0.9);
+          stroke: rgba(105, 240, 174, 0.6);
           stroke-width: 0.7;
         }
         .dim-tag-text {
@@ -1424,34 +1552,48 @@
           imgEl.setAttribute("href", item.dataUrl);
           svg.appendChild(imgEl);
         } else {
-          const itemCharH = item.charH || item.h || 30;
-          const fontSize = (itemCharH * 1.33).toFixed(2);
           const strokeWidthMm = parseFloat(item.strokeWidthMm) || 0;
           const fontName = item.fontFamily || "Arial Black";
           const cssFont = getFontCssStack(fontName);
           const cssWeight = getFontWeight(fontName);
+          const scaleX = item.scaleX || 1;
+
+          // Posicionamos el origen del texto compensando offsetX y offsetY para que el borde de tinta caiga exacto en (item.x, item.y)
+          const drawX = (item.x - (item.offsetXUnits || 0)) / scaleX;
+          const drawY = item.y - (item.offsetYUnits || 0);
 
           const t = document.createElementNS(svgNS, "text");
-          t.setAttribute("x", item.x.toFixed(1));
-          t.setAttribute("y", item.y.toFixed(1));
+          t.setAttribute("x", drawX.toFixed(2));
+          t.setAttribute("y", drawY.toFixed(2));
           t.setAttribute("class", "dtf-label");
           t.style.fontFamily = cssFont;
           t.style.fontWeight = cssWeight;
-          t.style.fontSize = `${fontSize}px`;
+          t.style.fontSize = `${item.fontSizeUnits.toFixed(2)}px`;
           t.setAttribute("fill", item.color || fallbackColor);
+
+          if (Math.abs(scaleX - 1) > 0.001) {
+            t.setAttribute("transform", `scale(${scaleX.toFixed(5)}, 1)`);
+          }
 
           if (strokeWidthMm > 0) {
             t.setAttribute("stroke", item.strokeColor || fallbackStrokeColor);
-            t.setAttribute("stroke-width", (strokeWidthMm * 2).toFixed(2));
+            t.setAttribute("stroke-width", ((strokeWidthMm * 2) / scaleX).toFixed(2));
           }
 
-          t.setAttribute("textLength", item.w.toFixed(1));
-          t.setAttribute("lengthAdjust", "spacingAndGlyphs");
           t.textContent = item.text;
           svg.appendChild(t);
         }
 
         if (showDims && item.measuredCm) {
+          // Caja exacta de límites reales
+          const boxRect = document.createElementNS(svgNS, "rect");
+          boxRect.setAttribute("x", item.x.toFixed(1));
+          boxRect.setAttribute("y", item.y.toFixed(1));
+          boxRect.setAttribute("width", item.w.toFixed(1));
+          boxRect.setAttribute("height", item.h.toFixed(1));
+          boxRect.setAttribute("class", "dim-box");
+          svg.appendChild(boxRect);
+
           const labelStr = `${item.measuredCm.wCm}×${item.measuredCm.hCm} cm`;
           const tagW = Math.max(38, labelStr.length * 5.2 + 8);
           const tagH = 12;
@@ -1528,27 +1670,35 @@
               ctx.drawImage(imgObj, pxX, pxY, pxW, pxH);
             }
           } else {
-            const itemCharH = item.charH || item.h || 30;
-            const fontPx = itemCharH * 1.15 * scaleY;
+            const fontPx = item.fontSizeUnits * scaleY;
             const strokeWidthMm = parseFloat(item.strokeWidthMm) || 0;
             const fontName = item.fontFamily || "Arial Black";
             const cssFont = getFontCssStack(fontName);
             const cssWeight = getFontWeight(fontName);
+            const itemScaleX = item.scaleX || 1;
+
+            const drawPxX = (item.x - (item.offsetXUnits || 0)) * scaleX;
+            const drawPxY = (item.y - (item.offsetYUnits || 0)) * scaleY;
 
             ctx.save();
+            ctx.translate(drawPxX, drawPxY);
+            if (Math.abs(itemScaleX - 1) > 0.001) {
+              ctx.scale(itemScaleX, 1);
+            }
             ctx.font = `${cssWeight} ${fontPx.toFixed(2)}px ${cssFont}`;
             ctx.textBaseline = "top";
+            ctx.textAlign = "left";
 
             if (strokeWidthMm > 0) {
               ctx.lineJoin = "round";
               ctx.miterLimit = 2;
               ctx.strokeStyle = item.strokeColor || fallbackStrokeColor;
-              ctx.lineWidth = strokeWidthMm * 2 * scaleX;
-              ctx.strokeText(item.text, pxX, pxY, pxW);
+              ctx.lineWidth = (strokeWidthMm * 2 * scaleX) / itemScaleX;
+              ctx.strokeText(item.text, 0, 0);
             }
 
             ctx.fillStyle = item.color || fallbackColor;
-            ctx.fillText(item.text, pxX, pxY, pxW);
+            ctx.fillText(item.text, 0, 0);
             ctx.restore();
           }
         });
@@ -1616,7 +1766,7 @@
           const strokeColor = (entry.strokeColor || getCurrentStrokeStyle().strokeColor).toUpperCase();
           const fontName = entry.fontFamily || "Arial Black";
           const rgbLabel = hexToRgbString(itemColor);
-          const m = entry._measuredCm || measureTextExactCm(entry.text, fontName, (entry.charH || 3) * 10, strokeWidthMm);
+          const m = entry._measuredCm || { wCm: "?", hCm: "?" };
 
           const dot = document.createElement("span");
           dot.className = "color-dot";
@@ -1650,7 +1800,7 @@
         const btnEdit = document.createElement("button");
         btnEdit.className = "mini-btn";
         btnEdit.textContent = "✎";
-        btnEdit.title = entry.type === "image" ? "Cambiar tamaño o hoja" : "Editar nombre, fuente, colores, borde u hoja";
+        btnEdit.title = entry.type === "image" ? "Cambiar tamaño o hoja" : "Editar nombre, medidas, fuente, colores, borde u hoja";
         btnEdit.onclick = () => {
           if (entry.type === "image") {
             const newWStr = prompt(`Nuevo ANCHO en cm para "${entry.name}" (alto se ajusta proporcional):`, entry.wCm);
@@ -1671,6 +1821,14 @@
             const edited = prompt("Editar texto:", entry.text);
             if (edited !== null && edited.trim() !== "") {
               entry.text = edited.trim();
+            }
+
+            const newHStr = prompt(`Nuevo ALTO exacto en cm (actual: ${entry.targetH || 3} cm):`, entry.targetH || 3);
+            if (newHStr !== null && newHStr.trim() !== "") {
+              const parsedH = parseFloat(newHStr.replace(",", "."));
+              if (parsedH >= 0.5 && parsedH <= 55) {
+                entry.targetH = parsedH;
+              }
             }
 
             const fontAns = prompt(
@@ -1820,7 +1978,7 @@
       const chosenColor = getCurrentTextColor();
       const { strokeColor, strokeWidthMm } = getCurrentStrokeStyle();
       const targetSheet = getSelectedTargetSheet("singleTargetSheet");
-      const { charW, charH } = getCurrentCharDims();
+      const { sizeMode, targetW, targetH } = getCurrentTextDimensionsConfig();
       for (let i = 0; i < qty; i++) {
         items.push({
           type: "text",
@@ -1829,8 +1987,9 @@
           color: chosenColor,
           strokeColor,
           strokeWidthMm,
-          charW,
-          charH,
+          sizeMode,
+          targetW,
+          targetH,
           targetSheet
         });
       }
@@ -1845,7 +2004,12 @@
     });
 
     document.getElementById("singleName").addEventListener("input", updateFontPreviewBox);
+    document.getElementById("forceUppercaseToggle").addEventListener("change", updateFontPreviewBox);
     document.getElementById("fontFamilySelect").addEventListener("change", updateFontPreviewBox);
+    document.getElementById("textSizeMode").addEventListener("change", syncSizeModeUi);
+    document.getElementById("targetTextW").addEventListener("input", updateFontPreviewBox);
+    document.getElementById("targetTextH").addEventListener("input", updateFontPreviewBox);
+    document.getElementById("strokeWidthMm").addEventListener("input", updateFontPreviewBox);
     document.getElementById("showDimensionsToggle").addEventListener("change", () => renderAll());
 
     document.getElementById("btnAddBulk").onclick = () => {
@@ -1856,7 +2020,7 @@
       const chosenColor = getCurrentTextColor();
       const { strokeColor, strokeWidthMm } = getCurrentStrokeStyle();
       const targetSheet = getSelectedTargetSheet("bulkTargetSheet");
-      const { charW, charH } = getCurrentCharDims();
+      const { sizeMode, targetW, targetH } = getCurrentTextDimensionsConfig();
       lines.forEach(line => items.push({
         type: "text",
         text: line,
@@ -1864,8 +2028,9 @@
         color: chosenColor,
         strokeColor,
         strokeWidthMm,
-        charW,
-        charH,
+        sizeMode,
+        targetW,
+        targetH,
         targetSheet
       }));
       textarea.value = "";
@@ -1932,10 +2097,11 @@
     });
 
     loadItems();
-    updateFontPreviewBox();
+    syncSizeModeUi();
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
-        measureCache.clear();
+        glyphMetricsCache.clear();
+        updateFontPreviewBox();
         renderAll();
       });
     } else {
