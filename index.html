@@ -273,6 +273,10 @@
       font-weight: 400;
       color: var(--muted);
     }
+    .item-measure {
+      color: #69f0ae;
+      font-weight: 600;
+    }
     .item-actions {
       display: flex;
       gap: 4px;
@@ -349,11 +353,51 @@
       background: rgba(0, 200, 83, 0.16);
       color: #69f0ae;
     }
+
+    /* Marco con reglas en cm */
+    .ruler-frame {
+      display: grid;
+      grid-template-columns: 28px 1fr;
+      grid-template-rows: 24px 1fr;
+      background: #14171c;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      user-select: none;
+    }
+    .ruler-corner {
+      background: #1a1e25;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .ruler-top {
+      background: #1a1e25;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+    }
+    .ruler-left {
+      background: #1a1e25;
+      border-right: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+    }
+    .ruler-top svg, .ruler-left svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
     .canvas-preview {
       width: 100%;
       aspect-ratio: 1000 / 580;
       border: 2px dashed #555;
-      border-radius: 4px;
       background-color: #1c1f24;
       background-image:
         linear-gradient(45deg, #262a31 25%, transparent 25%),
@@ -369,6 +413,18 @@
       height: 100%;
       display: block;
     }
+
+    /* SVG oculto para medir bounding boxes reales en unidades 1000x580 */
+    #measureSvg {
+      position: fixed;
+      left: -99999px;
+      top: -99999px;
+      width: 1000px;
+      height: 580px;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
     @media (max-width: 900px) {
       body { grid-template-columns: 1fr; }
       aside { position: static; height: auto; }
@@ -376,6 +432,8 @@
   </style>
 </head>
 <body>
+
+  <svg id="measureSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580"></svg>
 
   <aside>
     <div>
@@ -528,6 +586,11 @@
           <input type="number" id="strokeWidthMm" value="0" step="0.2" min="0" max="15" title="0 = sin borde" />
         </div>
       </div>
+
+      <label class="check-row">
+        <span>Mostrar medidas exactas en la plancha</span>
+        <input type="checkbox" id="showDimensionsToggle" checked />
+      </label>
     </div>
 
     <!-- Lista cargada -->
@@ -555,11 +618,12 @@
   </main>
 
   <script>
-    const STORAGE_KEY = "dtf_planchas_items_v4";
+    const STORAGE_KEY = "dtf_planchas_items_v5";
     const EXPORT_W = 11811; // 100 cm @ 300 DPI
     const EXPORT_H = 6850;  // 58 cm @ 300 DPI
 
     const SCRIPT_FONTS = new Set(["Lobster", "Pacifico", "Yellowtail", "Kaushan Script", "Playball"]);
+    const measureCache = new Map();
 
     let items = [];
     let pendingImages = [];
@@ -600,6 +664,59 @@
       box.style.fontFamily = getFontCssStack(font);
       box.style.fontWeight = getFontWeight(font);
       box.textContent = sampleText;
+    }
+
+    // Medición exacta en cm usando getBBox() en el viewBox 1000x580 (10 units = 1 cm)
+    function measureTextExactCm(text, fontFamily, charHUnits, strokeWidthMm = 0) {
+      const cleanText = (text || "").trim();
+      if (!cleanText) return { wCm: 0, hCm: 0, wUnits: 0, hUnits: 0 };
+
+      const key = `${cleanText}__${fontFamily}__${charHUnits.toFixed(2)}__${strokeWidthMm}`;
+      if (measureCache.has(key)) return measureCache.get(key);
+
+      const svgNS = "http://www.w3.org/2000/svg";
+      const measureSvg = document.getElementById("measureSvg");
+      measureSvg.innerHTML = "";
+
+      const t = document.createElementNS(svgNS, "text");
+      t.setAttribute("x", "50");
+      t.setAttribute("y", "50");
+      t.setAttribute("dominant-baseline", "hanging");
+      t.setAttribute("paint-order", "stroke fill");
+      t.setAttribute("stroke-linejoin", "round");
+      t.setAttribute("stroke-linecap", "round");
+      t.style.fontFamily = getFontCssStack(fontFamily);
+      t.style.fontWeight = getFontWeight(fontFamily);
+      t.style.fontSize = `${(charHUnits * 1.33).toFixed(2)}px`;
+      if (strokeWidthMm > 0) {
+        t.setAttribute("stroke", "#000000");
+        t.setAttribute("stroke-width", (strokeWidthMm * 2).toFixed(2));
+      }
+      t.textContent = cleanText;
+      measureSvg.appendChild(t);
+
+      let wUnits = cleanText.length * 20;
+      let hUnits = charHUnits;
+
+      try {
+        if (typeof t.getBBox === "function") {
+          const bbox = t.getBBox();
+          if (bbox && bbox.width > 0 && bbox.height > 0) {
+            wUnits = bbox.width;
+            hUnits = bbox.height;
+          }
+        }
+      } catch (e) {}
+
+      const result = {
+        wUnits,
+        hUnits,
+        wCm: +(wUnits / 10).toFixed(1),
+        hCm: +(hUnits / 10).toFixed(1)
+      };
+
+      measureCache.set(key, result);
+      return result;
     }
 
     function hexToRgbString(hex) {
@@ -685,7 +802,7 @@
       const defaultColor = getCurrentTextColor();
       const { strokeColor: defaultStrokeColor, strokeWidthMm: defaultStrokeWidth } = getCurrentStrokeStyle();
       const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
-      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v3") || localStorage.getItem("dtf_planchas_items_v2");
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v4") || localStorage.getItem("dtf_planchas_items_v3");
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
@@ -1072,12 +1189,18 @@
         let targetW = 0;
         let targetH = 0;
         let itemCharH = defaultCharH;
+        let measuredCm = null;
         const strokeWidthMm = entry.type === "text" ? (parseFloat(entry.strokeWidthMm) || 0) : 0;
         const strokePad = strokeWidthMm;
 
         if (entry.type === "image") {
           targetW = Math.min((entry.wCm || 8) * 10, maxW - marginX);
           targetH = Math.min((entry.hCm || 8) * 10, maxH - marginY);
+          measuredCm = {
+            wCm: +(targetW / 10).toFixed(1),
+            hCm: +(targetH / 10).toFixed(1)
+          };
+          entry._measuredCm = measuredCm;
         } else {
           const cleanText = (entry.text || "").trim();
           if (!cleanText) return;
@@ -1085,6 +1208,8 @@
           itemCharH = entry.charH ? entry.charH * 10 : defaultCharH;
           targetW = Math.min(cleanText.length * itemCharW, maxW - marginX);
           targetH = itemCharH;
+          measuredCm = measureTextExactCm(cleanText, entry.fontFamily || "Arial Black", itemCharH, strokeWidthMm);
+          entry._measuredCm = measuredCm;
         }
 
         const boxW = targetW + strokePad;
@@ -1121,6 +1246,7 @@
             y: st.curY,
             w: targetW,
             h: targetH,
+            measuredCm,
             index
           });
         } else {
@@ -1136,6 +1262,7 @@
             y: st.curY + strokePad / 2,
             w: targetW,
             h: targetH,
+            measuredCm,
             index
           });
         }
@@ -1168,10 +1295,70 @@
       }));
     }
 
+    // Crea regla superior (0 a 100 cm) o izquierda (0 a 58 cm)
+    function createRulerSvg(orientation) {
+      const svgNS = "http://www.w3.org/2000/svg";
+      const isHorizontal = orientation === "top";
+      const totalCm = isHorizontal ? 100 : 58;
+
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("viewBox", isHorizontal ? "0 0 1000 24" : "0 0 28 580");
+      svg.setAttribute("preserveAspectRatio", "none");
+
+      for (let cm = 0; cm <= totalCm; cm++) {
+        const pos = cm * 10; // 1 cm = 10 unidades en el viewBox
+        const isMajor = cm % 5 === 0;
+        const tickLen = isMajor ? 9 : 4.5;
+
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("stroke", isMajor ? "#8ab4f8" : "#4b5563");
+        line.setAttribute("stroke-width", isMajor ? "1.1" : "0.75");
+
+        if (isHorizontal) {
+          line.setAttribute("x1", pos);
+          line.setAttribute("x2", pos);
+          line.setAttribute("y1", 24);
+          line.setAttribute("y2", 24 - tickLen);
+          svg.appendChild(line);
+
+          if (isMajor && cm < totalCm) {
+            const label = document.createElementNS(svgNS, "text");
+            label.setAttribute("x", Math.min(pos + 2, 978));
+            label.setAttribute("y", 11);
+            label.setAttribute("fill", "#cbd5e1");
+            label.setAttribute("font-size", "9.5");
+            label.setAttribute("font-family", "monospace");
+            label.textContent = `${cm}`;
+            svg.appendChild(label);
+          }
+        } else {
+          line.setAttribute("x1", 28);
+          line.setAttribute("x2", 28 - tickLen);
+          line.setAttribute("y1", pos);
+          line.setAttribute("y2", pos);
+          svg.appendChild(line);
+
+          if (isMajor && cm > 0 && cm < totalCm) {
+            const label = document.createElementNS(svgNS, "text");
+            label.setAttribute("x", 2);
+            label.setAttribute("y", pos + 3.2);
+            label.setAttribute("fill", "#cbd5e1");
+            label.setAttribute("font-size", "9");
+            label.setAttribute("font-family", "monospace");
+            label.textContent = `${cm}`;
+            svg.appendChild(label);
+          }
+        }
+      }
+
+      return svg;
+    }
+
     function createPreviewSvgElement(sheetData) {
       const svgNS = "http://www.w3.org/2000/svg";
       const fallbackColor = getCurrentTextColor();
       const { strokeColor: fallbackStrokeColor } = getCurrentStrokeStyle();
+      const showDims = document.getElementById("showDimensionsToggle").checked;
 
       const svg = document.createElementNS(svgNS, "svg");
       svg.setAttribute("xmlns", svgNS);
@@ -1184,6 +1371,18 @@
           paint-order: stroke fill;
           stroke-linejoin: round;
           stroke-linecap: round;
+        }
+        .dim-tag-bg {
+          fill: rgba(14, 16, 19, 0.88);
+          stroke: rgba(105, 240, 174, 0.55);
+          stroke-width: 0.7;
+        }
+        .dim-tag-text {
+          fill: #69f0ae;
+          font-size: 8.5px;
+          font-family: monospace;
+          font-weight: 700;
+          dominant-baseline: central;
         }
       `;
       svg.appendChild(style);
@@ -1224,6 +1423,30 @@
           t.setAttribute("lengthAdjust", "spacingAndGlyphs");
           t.textContent = item.text;
           svg.appendChild(t);
+        }
+
+        if (showDims && item.measuredCm) {
+          const labelStr = `${item.measuredCm.wCm}×${item.measuredCm.hCm} cm`;
+          const tagW = Math.max(38, labelStr.length * 5.2 + 8);
+          const tagH = 12;
+          const tagX = Math.min(item.x, 1000 - tagW - 2);
+          const tagY = item.y + item.h + 2 < 566 ? item.y + item.h + 2 : Math.max(2, item.y - tagH - 2);
+
+          const bg = document.createElementNS(svgNS, "rect");
+          bg.setAttribute("x", tagX.toFixed(1));
+          bg.setAttribute("y", tagY.toFixed(1));
+          bg.setAttribute("width", tagW.toFixed(1));
+          bg.setAttribute("height", tagH);
+          bg.setAttribute("rx", "2");
+          bg.setAttribute("class", "dim-tag-bg");
+
+          const txt = document.createElementNS(svgNS, "text");
+          txt.setAttribute("x", (tagX + 4).toFixed(1));
+          txt.setAttribute("y", (tagY + tagH / 2).toFixed(1));
+          txt.setAttribute("class", "dim-tag-text");
+          txt.textContent = labelStr;
+
+          svg.append(bg, txt);
         }
       });
 
@@ -1359,7 +1582,7 @@
           info.appendChild(thumb);
 
           const labelWrap = document.createElement("span");
-          labelWrap.innerHTML = `${idx + 1}. ${entry.name}<span class="item-sub">Logo: ${entry.wCm} × ${entry.hCm} cm · ${sheetTag}</span>`;
+          labelWrap.innerHTML = `${idx + 1}. ${entry.name}<span class="item-sub">Logo: <span class="item-measure">${entry.wCm} × ${entry.hCm} cm</span> · ${sheetTag}</span>`;
           info.appendChild(labelWrap);
         } else {
           const itemColor = (entry.color || getCurrentTextColor()).toUpperCase();
@@ -1367,9 +1590,7 @@
           const strokeColor = (entry.strokeColor || getCurrentStrokeStyle().strokeColor).toUpperCase();
           const fontName = entry.fontFamily || "Arial Black";
           const rgbLabel = hexToRgbString(itemColor);
-          const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
-          const wLabel = entry.charW || defaultW;
-          const hLabel = entry.charH || defaultH;
+          const m = entry._measuredCm || measureTextExactCm(entry.text, fontName, (entry.charH || 3) * 10, strokeWidthMm);
 
           const dot = document.createElement("span");
           dot.className = "color-dot";
@@ -1384,7 +1605,7 @@
 
           const strokeInfo = strokeWidthMm > 0 ? ` · Borde ${strokeWidthMm}mm (${strokeColor})` : "";
           const labelWrap = document.createElement("span");
-          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub">${fontName} · ${wLabel}×${hLabel} cm · ${itemColor}${strokeInfo} · ${sheetTag}</span>`;
+          labelWrap.innerHTML = `${idx + 1}. ${entry.text}<span class="item-sub"><span class="item-measure">${m.wCm} × ${m.hCm} cm</span> · ${fontName}${strokeInfo} · ${sheetTag}</span>`;
           info.appendChild(labelWrap);
         }
 
@@ -1520,11 +1741,27 @@
 
         header.append(title, btnDl);
 
+        const rulerFrame = document.createElement("div");
+        rulerFrame.className = "ruler-frame";
+
+        const corner = document.createElement("div");
+        corner.className = "ruler-corner";
+        corner.textContent = "cm";
+
+        const rulerTop = document.createElement("div");
+        rulerTop.className = "ruler-top";
+        rulerTop.appendChild(createRulerSvg("top"));
+
+        const rulerLeft = document.createElement("div");
+        rulerLeft.className = "ruler-left";
+        rulerLeft.appendChild(createRulerSvg("left"));
+
         const preview = document.createElement("div");
         preview.className = "canvas-preview";
         preview.appendChild(createPreviewSvgElement(sheet));
 
-        container.append(header, preview);
+        rulerFrame.append(corner, rulerTop, rulerLeft, preview);
+        container.append(header, rulerFrame);
         wrapper.appendChild(container);
       });
 
@@ -1579,6 +1816,7 @@
 
     document.getElementById("singleName").addEventListener("input", updateFontPreviewBox);
     document.getElementById("fontFamilySelect").addEventListener("change", updateFontPreviewBox);
+    document.getElementById("showDimensionsToggle").addEventListener("change", () => renderAll());
 
     document.getElementById("btnAddBulk").onclick = () => {
       const textarea = document.getElementById("bulkNames");
@@ -1665,7 +1903,14 @@
 
     loadItems();
     updateFontPreviewBox();
-    renderAll();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        measureCache.clear();
+        renderAll();
+      });
+    } else {
+      renderAll();
+    }
   </script>
 </body>
 </html>
