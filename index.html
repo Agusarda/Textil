@@ -354,11 +354,11 @@
       color: #69f0ae;
     }
 
-    /* Marco con reglas en cm */
+    /* Marco con reglas sincronizadas exactamente con la plancha */
     .ruler-frame {
       display: grid;
-      grid-template-columns: 28px 1fr;
-      grid-template-rows: 24px 1fr;
+      grid-template-columns: 32px 1fr;
+      grid-template-rows: 24px auto;
       background: #14171c;
       border: 1px solid var(--border);
       border-radius: 6px;
@@ -372,32 +372,30 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 9px;
+      font-size: 10px;
       font-weight: 700;
       color: var(--muted);
     }
     .ruler-top {
       background: #1a1e25;
       border-bottom: 1px solid var(--border);
-      position: relative;
+      line-height: 0;
       overflow: hidden;
     }
     .ruler-left {
       background: #1a1e25;
       border-right: 1px solid var(--border);
-      position: relative;
+      line-height: 0;
       overflow: hidden;
     }
-    .ruler-top svg, .ruler-left svg {
-      width: 100%;
-      height: 100%;
+    .ruler-top svg,
+    .ruler-left svg {
       display: block;
     }
 
     .canvas-preview {
       width: 100%;
       aspect-ratio: 1000 / 580;
-      border: 2px dashed #555;
       background-color: #1c1f24;
       background-image:
         linear-gradient(45deg, #262a31 25%, transparent 25%),
@@ -414,7 +412,6 @@
       display: block;
     }
 
-    /* SVG oculto para medir bounding boxes reales en unidades 1000x580 */
     #measureSvg {
       position: fixed;
       left: -99999px;
@@ -618,7 +615,7 @@
   </main>
 
   <script>
-    const STORAGE_KEY = "dtf_planchas_items_v5";
+    const STORAGE_KEY = "dtf_planchas_items_v7";
     const EXPORT_W = 11811; // 100 cm @ 300 DPI
     const EXPORT_H = 6850;  // 58 cm @ 300 DPI
 
@@ -666,7 +663,6 @@
       box.textContent = sampleText;
     }
 
-    // Medición exacta en cm usando getBBox() en el viewBox 1000x580 (10 units = 1 cm)
     function measureTextExactCm(text, fontFamily, charHUnits, strokeWidthMm = 0) {
       const cleanText = (text || "").trim();
       if (!cleanText) return { wCm: 0, hCm: 0, wUnits: 0, hUnits: 0 };
@@ -802,7 +798,7 @@
       const defaultColor = getCurrentTextColor();
       const { strokeColor: defaultStrokeColor, strokeWidthMm: defaultStrokeWidth } = getCurrentStrokeStyle();
       const { charW: defaultW, charH: defaultH } = getCurrentCharDims();
-      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v4") || localStorage.getItem("dtf_planchas_items_v3");
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("dtf_planchas_items_v6") || localStorage.getItem("dtf_planchas_items_v5");
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
@@ -1295,63 +1291,93 @@
       }));
     }
 
-    // Crea regla superior (0 a 100 cm) o izquierda (0 a 58 cm)
-    function createRulerSvg(orientation) {
+    // Dibuja reglas con píxeles reales medidos desde el contenedor de la plancha
+    function drawSyncedRulers(topContainer, leftContainer, previewEl) {
+      const rect = previewEl.getBoundingClientRect();
+      const wPx = Math.max(100, rect.width);
+      const hPx = Math.max(58, rect.height);
       const svgNS = "http://www.w3.org/2000/svg";
-      const isHorizontal = orientation === "top";
-      const totalCm = isHorizontal ? 100 : 58;
 
-      const svg = document.createElementNS(svgNS, "svg");
-      svg.setAttribute("viewBox", isHorizontal ? "0 0 1000 24" : "0 0 28 580");
-      svg.setAttribute("preserveAspectRatio", "none");
+      topContainer.innerHTML = "";
+      const topSvg = document.createElementNS(svgNS, "svg");
+      topSvg.setAttribute("width", wPx);
+      topSvg.setAttribute("height", 24);
+      topSvg.style.width = `${wPx}px`;
+      topSvg.style.height = "24px";
 
-      for (let cm = 0; cm <= totalCm; cm++) {
-        const pos = cm * 10; // 1 cm = 10 unidades en el viewBox
+      const pxPerCmX = wPx / 100;
+      for (let cm = 0; cm <= 100; cm++) {
+        const x = +(cm * pxPerCmX).toFixed(2);
         const isMajor = cm % 5 === 0;
         const tickLen = isMajor ? 9 : 4.5;
 
         const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", x);
+        line.setAttribute("x2", x);
+        line.setAttribute("y1", 24);
+        line.setAttribute("y2", 24 - tickLen);
         line.setAttribute("stroke", isMajor ? "#8ab4f8" : "#4b5563");
         line.setAttribute("stroke-width", isMajor ? "1.1" : "0.75");
+        topSvg.appendChild(line);
 
-        if (isHorizontal) {
-          line.setAttribute("x1", pos);
-          line.setAttribute("x2", pos);
-          line.setAttribute("y1", 24);
-          line.setAttribute("y2", 24 - tickLen);
-          svg.appendChild(line);
-
-          if (isMajor && cm < totalCm) {
-            const label = document.createElementNS(svgNS, "text");
-            label.setAttribute("x", Math.min(pos + 2, 978));
-            label.setAttribute("y", 11);
-            label.setAttribute("fill", "#cbd5e1");
-            label.setAttribute("font-size", "9.5");
-            label.setAttribute("font-family", "monospace");
-            label.textContent = `${cm}`;
-            svg.appendChild(label);
-          }
-        } else {
-          line.setAttribute("x1", 28);
-          line.setAttribute("x2", 28 - tickLen);
-          line.setAttribute("y1", pos);
-          line.setAttribute("y2", pos);
-          svg.appendChild(line);
-
-          if (isMajor && cm > 0 && cm < totalCm) {
-            const label = document.createElementNS(svgNS, "text");
-            label.setAttribute("x", 2);
-            label.setAttribute("y", pos + 3.2);
-            label.setAttribute("fill", "#cbd5e1");
-            label.setAttribute("font-size", "9");
-            label.setAttribute("font-family", "monospace");
-            label.textContent = `${cm}`;
-            svg.appendChild(label);
-          }
+        if (isMajor && cm < 100) {
+          const label = document.createElementNS(svgNS, "text");
+          label.setAttribute("x", Math.min(x + 2, wPx - 20));
+          label.setAttribute("y", 11);
+          label.setAttribute("fill", "#cbd5e1");
+          label.setAttribute("font-size", "9.5");
+          label.setAttribute("font-family", "monospace");
+          label.textContent = `${cm}`;
+          topSvg.appendChild(label);
         }
       }
+      topContainer.appendChild(topSvg);
 
-      return svg;
+      leftContainer.innerHTML = "";
+      const leftSvg = document.createElementNS(svgNS, "svg");
+      leftSvg.setAttribute("width", 32);
+      leftSvg.setAttribute("height", hPx);
+      leftSvg.style.width = "32px";
+      leftSvg.style.height = `${hPx}px`;
+
+      const pxPerCmY = hPx / 58;
+      for (let cm = 0; cm <= 58; cm++) {
+        const y = +(cm * pxPerCmY).toFixed(2);
+        const isMajor = cm % 5 === 0;
+        const tickLen = isMajor ? 9 : 4.5;
+
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", 32);
+        line.setAttribute("x2", 32 - tickLen);
+        line.setAttribute("y1", y);
+        line.setAttribute("y2", y);
+        line.setAttribute("stroke", isMajor ? "#8ab4f8" : "#4b5563");
+        line.setAttribute("stroke-width", isMajor ? "1.1" : "0.75");
+        leftSvg.appendChild(line);
+
+        if (isMajor && cm > 0 && cm < 58) {
+          const label = document.createElementNS(svgNS, "text");
+          label.setAttribute("x", 3);
+          label.setAttribute("y", y + 3.2);
+          label.setAttribute("fill", "#cbd5e1");
+          label.setAttribute("font-size", "9");
+          label.setAttribute("font-family", "monospace");
+          label.textContent = `${cm}`;
+          leftSvg.appendChild(label);
+        }
+      }
+      leftContainer.appendChild(leftSvg);
+    }
+
+    function syncAllRulers() {
+      document.querySelectorAll(".ruler-frame").forEach((frame) => {
+        const topC = frame.querySelector(".ruler-top");
+        const leftC = frame.querySelector(".ruler-left");
+        const prev = frame.querySelector(".canvas-preview");
+        if (topC && leftC && prev) {
+          drawSyncedRulers(topC, leftC, prev);
+        }
+      });
     }
 
     function createPreviewSvgElement(sheetData) {
@@ -1750,11 +1776,9 @@
 
         const rulerTop = document.createElement("div");
         rulerTop.className = "ruler-top";
-        rulerTop.appendChild(createRulerSvg("top"));
 
         const rulerLeft = document.createElement("div");
         rulerLeft.className = "ruler-left";
-        rulerLeft.appendChild(createRulerSvg("left"));
 
         const preview = document.createElement("div");
         preview.className = "canvas-preview";
@@ -1765,6 +1789,8 @@
         wrapper.appendChild(container);
       });
 
+      requestAnimationFrame(() => syncAllRulers());
+
       if (scrollToSheetNum > 0) {
         const targetEl = document.getElementById(`sheet-card-${scrollToSheetNum}`);
         if (targetEl) {
@@ -1772,6 +1798,10 @@
         }
       }
     }
+
+    const resizeObserver = new ResizeObserver(() => syncAllRulers());
+    resizeObserver.observe(document.getElementById("sheetsWrapper"));
+    window.addEventListener("resize", syncAllRulers);
 
     document.querySelectorAll(".sheet-target-select").forEach((sel) => {
       sel.addEventListener("change", () => {
