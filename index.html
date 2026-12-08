@@ -27,7 +27,7 @@
       background: var(--bg);
       color: var(--text);
       display: grid;
-      grid-template-columns: 390px 1fr;
+      grid-template-columns: 400px 1fr;
       min-height: 100vh;
     }
     aside {
@@ -87,6 +87,7 @@
       height: 16px;
       accent-color: var(--accent);
       cursor: pointer;
+      flex-shrink: 0;
     }
     input[type="range"] {
       width: 100%;
@@ -182,7 +183,7 @@
       display: inline-block;
     }
     button:disabled {
-      opacity: 0.6;
+      opacity: 0.45;
       cursor: not-allowed;
     }
     .btn-primary { background: var(--accent); color: #000; }
@@ -232,9 +233,11 @@
       align-items: center;
       font-size: 13px;
       font-weight: 700;
+      gap: 6px;
+      flex-wrap: wrap;
     }
     .name-list {
-      max-height: 290px;
+      max-height: 310px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -250,7 +253,7 @@
       padding: 6px 8px;
       border-radius: 5px;
       font-size: 13px;
-      gap: 8px;
+      gap: 6px;
     }
     .item-info {
       display: flex;
@@ -293,18 +296,20 @@
     }
     .item-actions {
       display: flex;
-      gap: 4px;
+      gap: 3px;
       flex-shrink: 0;
     }
     .mini-btn {
-      padding: 4px 7px;
+      padding: 4px 6px;
       font-size: 11px;
       border-radius: 4px;
       background: #232830;
       color: #fff;
+      line-height: 1.1;
     }
-    .mini-btn:hover { background: #323945; }
+    .mini-btn:hover:not(:disabled) { background: #323945; }
     .mini-btn.del { color: #ff6b6b; }
+    .mini-btn.sort-btn { color: #69f0ae; }
 
     main {
       padding: 20px 28px;
@@ -596,6 +601,11 @@
         </div>
       </div>
 
+      <label class="check-row" title="Aprovecha el espacio libre que quedó a la derecha en renglones anteriores">
+        <span>Rellenar espacios libres en renglones previos</span>
+        <input type="checkbox" id="smartGapFillToggle" checked />
+      </label>
+
       <label class="check-row">
         <span>Mostrar medidas exactas en la plancha</span>
         <input type="checkbox" id="showDimensionsToggle" checked />
@@ -605,9 +615,10 @@
     <!-- Lista cargada -->
     <div class="card" style="flex: 1;">
       <div class="list-header">
-        <span>Elementos cargados (<span id="totalCount">0</span>)</span>
-        <div style="display:flex; gap:6px;">
-          <button class="mini-btn del" id="btnClearAll" title="Vaciar toda la lista">Vaciar todo</button>
+        <span>Elementos (<span id="totalCount">0</span>)</span>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button class="mini-btn sort-btn" id="btnSortSmart" title="Ordena de mayor a menor altura para aprovechar al máximo cada fila">⇅ Optimizar</button>
+          <button class="mini-btn del" id="btnClearAll" title="Vaciar toda la lista">Vaciar</button>
         </div>
       </div>
       <div class="name-list" id="nameList"></div>
@@ -670,13 +681,6 @@
       return forceUpper ? clean.toUpperCase() : clean;
     }
 
-    /**
-     * Mide los límites EXACTOS de tinta dibujada (píxel a píxel) de un texto a fontSize=100px
-     * para obtener:
-     * - inkHeightRatio: relación real entre el alto visible de tinta y el font-size
-     * - aspectRatio: ancho real de tinta / alto real de tinta (incluyendo el contorno)
-     * - offsetXRatio, offsetYRatio: desplazamiento desde el punto (x, y) de canvas/SVG hasta el borde superior izquierdo de la tinta
-     */
     function getExactInkMetrics(text, fontFamily, strokeRatioToFont = 0) {
       const cleanText = (text || "").trim();
       if (!cleanText) {
@@ -759,10 +763,6 @@
       return result;
     }
 
-    /**
-     * Calcula la geometría exacta en unidades de plancha (1000 x 580, donde 10 unidades = 1 cm)
-     * para que el rectángulo visual [x, y, w, h] coincida 1:1 con la tinta renderizada y con la regla.
-     */
     function computeExactTextGeometry(entry, maxAllowedWUnits, maxAllowedHUnits) {
       const cleanText = (entry.text || "").trim();
       const fontFamily = entry.fontFamily || "Arial Black";
@@ -772,11 +772,9 @@
       const desiredHUnits = Math.min(maxAllowedHUnits, Math.max(5, (parseFloat(entry.targetH) || 3) * 10));
       const desiredWUnits = Math.min(maxAllowedWUnits, Math.max(5, (parseFloat(entry.targetW) || 15) * 10));
 
-      // Estimación inicial de fontSize en unidades de plancha (1 unidad = 1 mm)
       const baseMetrics = getExactInkMetrics(cleanText, fontFamily, 0);
       let fontSizeUnits = desiredHUnits / Math.max(0.2, baseMetrics.inkHeightRatio);
 
-      // Refinamiento iterativo teniendo en cuenta el grosor real del borde en mm
       let metrics = baseMetrics;
       for (let iter = 0; iter < 3; iter++) {
         const strokeRatio = strokeWidthMm / Math.max(1, fontSizeUnits);
@@ -793,7 +791,6 @@
         finalWUnits = desiredWUnits;
         scaleX = finalWUnits / Math.max(0.1, naturalWUnits);
       } else if (finalWUnits > maxAllowedWUnits) {
-        // Si la palabra es más ancha que la hoja (100 cm), escala proporcionalmente para no salirse
         const fitFactor = maxAllowedWUnits / finalWUnits;
         finalWUnits *= fitFactor;
         finalHUnits *= fitFactor;
@@ -1271,9 +1268,17 @@
       renderAll(targetSheet);
     };
 
+    /**
+     * Construye las hojas con sistema de filas (Shelf Packing):
+     * - Si smartGapFill está activo, intenta ubicar cada elemento nuevo en el hueco libre
+     *   a la derecha de cualquier renglón ya existente en la hoja (siempre que entre en ancho y alto)
+     *   antes de abrir una fila nueva.
+     * - Si está desactivado, mantiene el flujo lineal estricto fila por fila.
+     */
     function buildSheetsLayout() {
       const gapX = (parseFloat(document.getElementById("gapX").value) || 2.2) * 10;
       const gapY = (parseFloat(document.getElementById("gapY").value) || 1.6) * 10;
+      const smartGapFill = document.getElementById("smartGapFillToggle").checked;
       const fallbackColor = getCurrentTextColor();
       const { strokeColor: fallbackStrokeColor } = getCurrentStrokeStyle();
 
@@ -1291,10 +1296,8 @@
         while (sheetStates.length <= sheetIdx) {
           sheetStates.push({
             items: [],
+            rows: [], // Cada fila: { y, h, nextX }
             usedY: 0,
-            curX: marginX,
-            curY: marginY,
-            currentRowMaxH: 0,
             isPreviewOnly: false
           });
         }
@@ -1304,8 +1307,61 @@
         return sheetStates[sheetIdx];
       }
 
+      // Intenta ubicar un bloque (boxW x boxH) dentro de una hoja específica. Devuelve { x, y } o null si no entra.
+      function tryPlaceInSheet(st, boxW, boxH) {
+        if (smartGapFill) {
+          // 1) Buscar de arriba hacia abajo algún renglón existente con espacio horizontal libre
+          for (let r = 0; r < st.rows.length; r++) {
+            const row = st.rows[r];
+            if (row.nextX + boxW <= maxW) {
+              // Verificar si el alto cabe dentro de la fila o si puede expandirse sin pisar la siguiente
+              const nextRowY = r + 1 < st.rows.length ? st.rows[r + 1].y - gapY : maxH;
+              const maxAllowedRowH = nextRowY - row.y;
+              if (boxH <= maxAllowedRowH) {
+                const pos = { x: row.nextX, y: row.y };
+                row.nextX += boxW + gapX;
+                if (boxH > row.h) {
+                  row.h = boxH;
+                  st.usedY = Math.max(st.usedY, row.y + row.h + marginY);
+                }
+                return pos;
+              }
+            }
+          }
+        } else if (st.rows.length > 0) {
+          // Modo lineal: solo probar en la última fila
+          const lastRow = st.rows[st.rows.length - 1];
+          if (lastRow.nextX + boxW <= maxW && lastRow.y + Math.max(lastRow.h, boxH) <= maxH) {
+            const pos = { x: lastRow.nextX, y: lastRow.y };
+            lastRow.nextX += boxW + gapX;
+            if (boxH > lastRow.h) {
+              lastRow.h = boxH;
+              st.usedY = Math.max(st.usedY, lastRow.y + lastRow.h + marginY);
+            }
+            return pos;
+          }
+        }
+
+        // 2) Abrir una fila nueva debajo de la última existente
+        const newRowY = st.rows.length === 0
+          ? marginY
+          : st.rows[st.rows.length - 1].y + st.rows[st.rows.length - 1].h + gapY;
+
+        if (newRowY + boxH <= maxH) {
+          const newRow = {
+            y: newRowY,
+            h: boxH,
+            nextX: marginX + boxW + gapX
+          };
+          st.rows.push(newRow);
+          st.usedY = Math.max(st.usedY, newRowY + boxH + marginY);
+          return { x: marginX, y: newRowY };
+        }
+
+        return null;
+      }
+
       ensureSheetState(0);
-      let autoSheetIdx = 0;
 
       items.forEach((entry, index) => {
         let boxW = 0;
@@ -1333,40 +1389,47 @@
 
         const explicitSheet = parseInt(entry.targetSheet, 10) || 0;
         const isExplicit = explicitSheet > 0;
-        let st = ensureSheetState(isExplicit ? explicitSheet - 1 : autoSheetIdx);
-        st.isPreviewOnly = false;
 
-        if (st.curX > marginX && st.curX + boxW > maxW) {
-          st.curX = marginX;
-          st.curY += st.currentRowMaxH + gapY;
-          st.currentRowMaxH = 0;
-        }
+        let targetSt = null;
+        let pos = null;
 
-        if (st.curY + boxH > maxH) {
-          if (isExplicit) {
-            st.curX = marginX;
-            st.curY = marginY;
-            st.currentRowMaxH = 0;
-          } else {
-            autoSheetIdx++;
-            st = ensureSheetState(autoSheetIdx);
-            st.isPreviewOnly = false;
+        if (isExplicit) {
+          targetSt = ensureSheetState(explicitSheet - 1);
+          targetSt.isPreviewOnly = false;
+          pos = tryPlaceInSheet(targetSt, boxW, boxH);
+          if (!pos) {
+            // Si la hoja forzada ya no tiene lugar, se apoya al principio para que no desaparezca
+            pos = { x: marginX, y: marginY };
+          }
+        } else {
+          // Buscar en todas las hojas automáticas desde la #1 (aprovecha también huecos de hojas anteriores)
+          const startIdx = 0;
+          let sIdx = startIdx;
+          while (!pos) {
+            const candidateSt = ensureSheetState(sIdx);
+            pos = tryPlaceInSheet(candidateSt, boxW, boxH);
+            if (pos) {
+              targetSt = candidateSt;
+              targetSt.isPreviewOnly = false;
+            } else {
+              sIdx++;
+            }
           }
         }
 
         if (entry.type === "image") {
-          st.items.push({
+          targetSt.items.push({
             type: "image",
             dataUrl: entry.dataUrl,
-            x: st.curX,
-            y: st.curY,
+            x: pos.x,
+            y: pos.y,
             w: boxW,
             h: boxH,
             measuredCm,
             index
           });
         } else {
-          st.items.push({
+          targetSt.items.push({
             type: "text",
             text: entry.text.trim(),
             fontFamily: entry.fontFamily || "Arial Black",
@@ -1377,27 +1440,21 @@
             scaleX: textGeom.scaleX,
             offsetXUnits: textGeom.offsetXUnits,
             offsetYUnits: textGeom.offsetYUnits,
-            x: st.curX,
-            y: st.curY,
+            x: pos.x,
+            y: pos.y,
             w: boxW,
             h: boxH,
             measuredCm,
             index
           });
         }
-
-        if (boxH > st.currentRowMaxH) st.currentRowMaxH = boxH;
-        st.usedY = Math.max(st.usedY, st.curY + st.currentRowMaxH + marginY);
-        st.curX += boxW + gapX;
       });
 
       for (let i = 0; i < extraEmptySheets; i++) {
         sheetStates.push({
           items: [],
+          rows: [],
           usedY: 0,
-          curX: marginX,
-          curY: marginY,
-          currentRowMaxH: 0,
           isPreviewOnly: false
         });
       }
@@ -1558,7 +1615,6 @@
           const cssWeight = getFontWeight(fontName);
           const scaleX = item.scaleX || 1;
 
-          // Posicionamos el origen del texto compensando offsetX y offsetY para que el borde de tinta caiga exacto en (item.x, item.y)
           const drawX = (item.x - (item.offsetXUnits || 0)) / scaleX;
           const drawY = item.y - (item.offsetYUnits || 0);
 
@@ -1585,7 +1641,6 @@
         }
 
         if (showDims && item.measuredCm) {
-          // Caja exacta de límites reales
           const boxRect = document.createElementNS(svgNS, "rect");
           boxRect.setAttribute("x", item.x.toFixed(1));
           boxRect.setAttribute("y", item.y.toFixed(1));
@@ -1732,6 +1787,15 @@
       }
     }
 
+    function moveItem(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= items.length) return;
+      const temp = items[index];
+      items[index] = items[target];
+      items[target] = temp;
+      renderAll();
+    }
+
     function renderAll(scrollToSheetNum = 0) {
       saveItems();
 
@@ -1787,6 +1851,20 @@
 
         const actions = document.createElement("div");
         actions.className = "item-actions";
+
+        const btnUp = document.createElement("button");
+        btnUp.className = "mini-btn";
+        btnUp.textContent = "▲";
+        btnUp.title = "Subir posición";
+        btnUp.disabled = idx === 0;
+        btnUp.onclick = () => moveItem(idx, -1);
+
+        const btnDown = document.createElement("button");
+        btnDown.className = "mini-btn";
+        btnDown.textContent = "▼";
+        btnDown.title = "Bajar posición";
+        btnDown.disabled = idx === items.length - 1;
+        btnDown.onclick = () => moveItem(idx, 1);
 
         const btnDup = document.createElement("button");
         btnDup.className = "mini-btn";
@@ -1886,7 +1964,7 @@
           renderAll();
         };
 
-        actions.append(btnDup, btnEdit, btnDel);
+        actions.append(btnUp, btnDown, btnDup, btnEdit, btnDel);
         div.append(info, actions);
         listEl.appendChild(div);
       });
@@ -2011,6 +2089,20 @@
     document.getElementById("targetTextH").addEventListener("input", updateFontPreviewBox);
     document.getElementById("strokeWidthMm").addEventListener("input", updateFontPreviewBox);
     document.getElementById("showDimensionsToggle").addEventListener("change", () => renderAll());
+    document.getElementById("smartGapFillToggle").addEventListener("change", () => renderAll());
+
+    document.getElementById("btnSortSmart").onclick = () => {
+      if (items.length < 2) return;
+      items.sort((a, b) => {
+        const hA = a._measuredCm ? a._measuredCm.hCm : (a.type === "image" ? a.hCm : a.targetH || 3);
+        const hB = b._measuredCm ? b._measuredCm.hCm : (b.type === "image" ? b.hCm : b.targetH || 3);
+        if (Math.abs(hB - hA) > 0.05) return hB - hA;
+        const wA = a._measuredCm ? a._measuredCm.wCm : (a.type === "image" ? a.wCm : a.targetW || 10);
+        const wB = b._measuredCm ? b._measuredCm.wCm : (b.type === "image" ? b.wCm : b.targetW || 10);
+        return wB - wA;
+      });
+      renderAll();
+    };
 
     document.getElementById("btnAddBulk").onclick = () => {
       const textarea = document.getElementById("bulkNames");
